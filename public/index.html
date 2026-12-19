@@ -1,0 +1,947 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>RIFT / Pacific Heights</title>
+  <style>
+    #hud {
+      z-index: 5;
+    }
+    #view {
+      cursor: pointer;
+    }
+    #wallet {
+      background: #10191de0;
+      padding: 12px;
+    }
+    #roster {
+      font: 14px monospace;
+      color: #ffd796;
+    }
+    #title {
+      overflow-wrap: anywhere;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #13191b;
+      color: #fff;
+      margin: 0;
+      font: 14px Arial;
+      overflow: hidden;
+    }
+    canvas {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+    }
+    #lobby {
+      height: 100vh;
+      overflow: auto;
+      padding: 4vh 5vw;
+      background:
+        linear-gradient(90deg, #081014f7, #081014c9 29%, transparent 75%),
+        linear-gradient(0deg, #081014b0, transparent 45%);
+      display: flex;
+      flex-direction: column;
+    }
+    header,
+    footer,
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header,
+    footer,
+    small,
+    label,
+    #hud,
+    #notice {
+      font:
+        bold 12px ui-monospace,
+        monospace;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+    }
+    header {
+      border-bottom: 1px solid #ffffff40;
+      padding-bottom: 18px;
+    }
+    b,
+    a,
+    small {
+      color: #ffad51;
+    }
+    a {
+      cursor: pointer;
+    }
+    strong {
+      font: italic 1000 27px Arial;
+      letter-spacing: -2px;
+    }
+    strong b {
+      letter-spacing: -4px;
+      margin-right: 12px;
+    }
+    main {
+      width: min(385px, 93%);
+      margin: auto 0;
+      padding: 28px 0;
+    }
+    h1 {
+      font: italic 1000 clamp(54px, 7vw, 108px)/0.89 Arial;
+      letter-spacing: -0.075em;
+      margin: 14px 0 17px;
+    }
+    p {
+      line-height: 1.55;
+      color: #cfdbdf;
+    }
+    input,
+    button {
+      color: white;
+      background: #152126db;
+      border: 1px solid #ffffff50;
+      font: bold 14px monospace;
+      padding: 14px;
+      width: 100%;
+      outline-color: orange;
+    }
+    button {
+      cursor: pointer;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    button:hover {
+      filter: brightness(1.25);
+    }
+    #enter {
+      background: #ff9e37;
+      color: #141a1d;
+      border: none;
+      margin: 10px 0;
+      font-size: 16px;
+      padding: 18px;
+      clip-path: polygon(0 0, 100% 0, 100% 76%, 96% 100%, 0 100%);
+    }
+    button:disabled {
+      opacity: 0.6;
+    }
+    #notice {
+      margin: 14px 0;
+      color: #ffcc8e;
+      line-height: 1.5;
+    }
+    footer {
+      color: #c8d3d8;
+      border-top: 1px solid #ffffff50;
+      padding-top: 18px;
+    }
+    dialog {
+      background: #121d22;
+      color: white;
+      border: 1px solid #68797d;
+      width: min(480px, 94vw);
+      word-break: break-all;
+    }
+    dialog::backdrop {
+      background: #0009;
+    }
+    #hud {
+      position: fixed;
+      inset: 0;
+      text-shadow: 0 2px 4px black;
+      pointer-events: none;
+    }
+    #stats,
+    #ammo,
+    #timer,
+    #feed,
+    #hint,
+    #cross {
+      position: absolute;
+    }
+    #stats,
+    #ammo {
+      bottom: 6%;
+      font-size: 22px;
+      background: #10191dbb;
+      padding: 15px;
+      border-bottom: 3px solid orange;
+    }
+    #stats {
+      left: 4%;
+    }
+    #ammo,
+    #feed {
+      right: 4%;
+    }
+    #timer,
+    #hint,
+    #cross {
+      left: 50%;
+      transform: translate(-50%, -50%);
+    }
+    #timer,
+    #feed {
+      top: 6%;
+    }
+    #hint {
+      top: 36%;
+      font-size: 22px;
+    }
+    #cross {
+      top: 50%;
+      font-size: 24px;
+    }
+    #lobby[hidden],
+    [hidden] {
+      display: none !important;
+    }
+
+    #lobby {
+      height: 100dvh;
+      padding: 3vh 5vw;
+    }
+    main {
+      padding: 2vh 0;
+    }
+    h1 {
+      font-size: clamp(46px, 9vh, 86px);
+    }
+    header a {
+      text-decoration: none;
+    }
+    #settings {
+      color: white;
+    }
+    #lobby {
+      padding: 3vh 4vw;
+      background:
+        linear-gradient(
+          90deg,
+          #071115f7,
+          #081014bd 28%,
+          transparent 51%,
+          #061018b0 92%
+        ),
+        linear-gradient(
+          0deg,
+          #060d13ca,
+          transparent 40%,
+          #09111b12 64%,
+          #06121ba3
+        );
+    }
+    .stage {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: auto 0;
+      gap: 24px;
+      padding: 28px 0;
+    }
+    main {
+      width: min(31vw, 400px);
+      margin: 0;
+      padding: 0;
+    }
+    #title {
+      font-size: clamp(52px, min(6.6vw, 10vh), 100px);
+    }
+    #campaigns {
+      width: min(32vw, 480px);
+      position: relative;
+      display: grid;
+      gap: clamp(20px, 3.4vh, 32px);
+    }
+    #campaigns h2 {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      font: bold 13px monospace;
+      letter-spacing: 2px;
+      margin: 0;
+      color: #fff;
+    }
+    #campaigns h2:before {
+      content: "";
+      height: 15px;
+      width: 5px;
+      transform: skew(-20deg);
+      background: #ffa342;
+    }
+    #campaigns h2:after {
+      content: "";
+      height: 1px;
+      background: #ffffff57;
+      flex: 1;
+    }
+    #campaigns .mission {
+      position: relative;
+      isolation: isolate;
+      cursor: not-allowed;
+      opacity: 1;
+      text-align: left;
+      border: 1px solid #c8dae370;
+      box-shadow: 0 13px 34px #02081286;
+      aspect-ratio: 1.94;
+      display: flex;
+      flex-direction: column;
+      justify-content: end;
+      align-items: flex-start;
+      padding: clamp(14px, 1.5vw, 25px);
+      background: #141c24;
+      --accent: #ffb140;
+    }
+    #campaigns .mission:hover {
+      filter: none;
+    }
+    .mission:before,
+    .mission:after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -2;
+      background: url("/campaigns.png") center top/100% 202% no-repeat;
+      filter: saturate(0.8) brightness(1.06);
+    }
+    .mission:after {
+      z-index: -1;
+      background:
+        linear-gradient(90deg, #030b14a6, transparent 77%),
+        linear-gradient(0deg, #03080ef2, transparent 60%);
+      filter: none;
+    }
+    #campaigns .high {
+      --accent: #83e8f9;
+    }
+    .high:before {
+      background-position: center bottom;
+    }
+    .mission .lock {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      background: #0b1018cb;
+      border: 1px solid #ffffff44;
+      color: #e4e4e4;
+      padding: 6px 9px;
+      font-size: 10px;
+      letter-spacing: 1.4px;
+      position: absolute;
+      left: 5%;
+      top: 9%;
+    }
+    .lock svg {
+      width: 12px;
+      height: 12px;
+    }
+    .mission em {
+      font: italic 1000 clamp(24px, 2.45vw, 40px)/1 Arial;
+      letter-spacing: -0.055em;
+      color: white;
+      text-shadow: 0 3px 8px #030b12;
+    }
+    .mission .desc {
+      font: 500 clamp(12px, 1vw, 16px)/1.3 Arial;
+      letter-spacing: 0.15px;
+      text-transform: none;
+      color: #e5edf3;
+      margin-top: 6px;
+    }
+    .badge {
+      position: absolute;
+      right: -3%;
+      top: -6%;
+      background: var(--accent);
+      color: #09141b;
+      display: grid;
+      place-items: center;
+      text-align: center;
+      min-width: 78px;
+      padding: 8px 14px;
+      border: 2px solid #fdfbf1;
+      outline: 2px solid #101820;
+      box-shadow: 3px 5px 0 #02070ade;
+      font: italic 1000 clamp(16px, 1.55vw, 23px)/1 Arial;
+      letter-spacing: -0.04em;
+      animation: bob 3.6s ease-in-out infinite;
+      transform: rotate(7deg);
+    }
+    .badge small {
+      color: #122027;
+      font: 900 9px monospace;
+      letter-spacing: 1.4px;
+      margin-top: 3px;
+    }
+    .high .badge {
+      min-width: 0;
+      width: 60px;
+      height: 60px;
+      padding: 8px;
+      border-radius: 50%;
+      animation-delay: -1.8s;
+      transform: rotate(-9deg);
+    }
+    @keyframes bob {
+      50% {
+        translate: 0 -6px;
+        rotate: 2deg;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .badge {
+        animation: none;
+      }
+    }
+    #showMissions,
+    #hideMissions {
+      display: none;
+    }
+    @media (max-width: 1000px) {
+      main {
+        width: 34vw;
+      }
+      #campaigns {
+        width: 34vw;
+      }
+      header,
+      footer {
+        font-size: 10px;
+        letter-spacing: 0.6px;
+      }
+      #practice,
+      #enter {
+        font-size: 12px;
+        padding: 13px 5px;
+      }
+      #campaigns .mission {
+        aspect-ratio: 1.7;
+      }
+      .high .badge {
+        width: 49px;
+        height: 49px;
+      }
+      #map {
+        font-size: 10px;
+      }
+    }
+    @media (max-width: 760px) {
+      .stage {
+        width: 100%;
+      }
+      main {
+        width: min(74vw, 348px);
+      }
+      #lobby {
+        background: linear-gradient(90deg, #051019f5, #09131cb8 56%, #05090d35);
+      }
+      #showMissions {
+        display: block;
+        position: fixed;
+        right: 0;
+        top: 38%;
+        writing-mode: vertical-rl;
+        width: auto;
+        padding: 17px 10px;
+        background: #17232df5;
+        border-right: 0;
+        border-left: 3px solid orange;
+      }
+      #campaigns {
+        display: none;
+        position: fixed;
+        right: 0;
+        inset-block: 0;
+        width: min(92vw, 450px);
+        overflow-y: auto;
+        padding: 32px 7vw;
+        background: #08131bfd;
+        box-shadow: -10px 0 70px #000a;
+        z-index: 7;
+        align-content: start;
+        gap: 32px;
+      }
+      #campaigns.open {
+        display: grid;
+      }
+      #hideMissions {
+        display: block;
+      }
+      #campaigns .mission {
+        aspect-ratio: 1.7;
+      }
+      #title {
+        font-size: 54px;
+      }
+    }
+    #roster {
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+    #options {
+      width: min(500px, 96vw);
+      max-height: 90dvh;
+    }
+    #options label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    #options input {
+      width: 68%;
+      accent-color: #ff9933;
+    }
+    #options #done {
+      background: #ff9933;
+      color: #141a1d;
+    }
+    #stats,
+    #ammo,
+    #timer,
+    #mapBox,
+    #hint {
+      background: #091116df;
+      border: 1px solid #ffffff40;
+      backdrop-filter: blur(7px);
+    }
+    #stats,
+    #ammo {
+      bottom: 4%;
+      border-bottom: 3px solid #ffa438;
+      padding: 12px 15px;
+      font-size: 17px;
+    }
+    #stats {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      left: 3%;
+    }
+    #ammo {
+      right: 3%;
+      text-align: right;
+      line-height: 1.55;
+      white-space: pre-line;
+    }
+    #identity {
+      width: 46px;
+      height: 52px;
+      background-position: center;
+      border-bottom: 4px solid;
+    }
+    #life {
+      background: #45494d;
+      width: 156px;
+      height: 6px;
+      margin: 6px 0;
+    }
+    #bar {
+      height: 100%;
+      background: #76efc5;
+    }
+    #score {
+      font-size: 11px;
+      color: #ffb659;
+    }
+    #timer {
+      padding: 10px 18px;
+      white-space: nowrap;
+    }
+    #hint {
+      font-size: 13px;
+      top: 29%;
+      padding: 10px;
+      width: max-content;
+      max-width: 80%;
+      text-align: center;
+    }
+    #hint:empty {
+      display: none;
+    }
+    #mapBox {
+      position: absolute;
+      top: 4%;
+      left: 3%;
+      padding: 6px;
+      text-align: center;
+      color: #f6be6b;
+      font-size: 10px;
+    }
+    #radar {
+      position: static;
+      display: block;
+      width: clamp(90px, 17vmin, 150px);
+      height: auto;
+      z-index: auto;
+    }
+    #feed {
+      color: #ffc37a;
+      top: 14%;
+      font-size: 11px;
+    }
+    #actions {
+      position: absolute;
+      display: flex;
+      top: 4%;
+      right: 3%;
+      gap: 7px;
+      pointer-events: auto;
+    }
+    #actions button,
+    #tools button {
+      font-size: 11px;
+      padding: 10px;
+      background: #0c1a22ce;
+      width: auto;
+    }
+    #scope {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(
+        circle closest-side,
+        #0000 74%,
+        #070c1180 82%,
+        #000 83%,
+        #000f 100%
+      );
+    }
+    #scope i {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 82vmin;
+      height: 82vmin;
+      border-radius: 100%;
+      transform: translate(-50%, -50%);
+      border: 4px solid #10171b;
+      background:
+        linear-gradient(
+          transparent calc(50% - 1px),
+          #10171b 50%,
+          transparent calc(50% + 1px)
+        ),
+        linear-gradient(
+          90deg,
+          transparent calc(50% - 1px),
+          #10171b 50%,
+          transparent calc(50% + 1px)
+        );
+    }
+    #scope i:after {
+      content: "6×";
+      position: absolute;
+      bottom: 10%;
+      font: 14px monospace;
+      color: white;
+    }
+    #scope:not([hidden]) ~ #cross {
+      color: #ff4219;
+    }
+    #touch {
+      display: none;
+    }
+    #pad,
+    #tools,
+    #look {
+      pointer-events: auto;
+      position: absolute;
+      touch-action: none;
+      user-select: none;
+    }
+    #pad {
+      left: 4%;
+      bottom: 19%;
+      width: 120px;
+      height: 120px;
+      border: 2px solid #fffb;
+      border-radius: 50%;
+      background:
+        linear-gradient(#fff3, #fff3) center/34% 95% no-repeat,
+        linear-gradient(#fff3, #fff3) center/95% 34% no-repeat,
+        #12192070;
+    }
+    #pad i {
+      width: 32%;
+      height: 32%;
+      background: #ffad51;
+      position: absolute;
+      left: 34%;
+      top: 34%;
+      border-radius: 50%;
+    }
+    #tools {
+      right: 3%;
+      bottom: 20%;
+      display: grid;
+      grid-template-columns: repeat(3, 51px);
+      gap: 6px;
+    }
+    #tools button {
+      height: 48px;
+      padding: 0;
+      touch-action: none;
+    }
+    #tools button:last-child {
+      background: #c45a1f;
+    }
+    #look {
+      inset: 16% 0 0 36%;
+    }
+    @media (pointer: coarse), (max-width: 720px) {
+      #touch {
+        display: block;
+      }
+      #lobby {
+        padding: 10px 4vw;
+      }
+      header,
+      footer {
+        font-size: 10px;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      #wallet {
+        padding: 5px;
+      }
+      #stats,
+      #ammo {
+        font-size: 11px;
+        bottom: 2%;
+        padding: 5px 8px;
+      }
+      #score {
+        font-size: 9px;
+      }
+      #life {
+        width: 108px;
+        height: 4px;
+      }
+      #identity {
+        height: 34px;
+        width: 30px;
+      }
+      #mapBox {
+        top: 2%;
+        padding: 2px;
+      }
+      #radar {
+        width: 68px;
+      }
+      #bearing {
+        font-size: 8px;
+      }
+      #timer {
+        font-size: 9px;
+        padding: 5px;
+        top: 6%;
+      }
+      #actions {
+        top: 11%;
+        right: 2%;
+      }
+      #actions button {
+        padding: 6px;
+        font-size: 9px;
+      }
+      #hint {
+        font-size: 10px;
+        padding: 4px;
+      }
+      #feed {
+        top: 23%;
+      }
+      #pad {
+        height: 104px;
+        width: 104px;
+      }
+      #tools {
+        grid-template-columns: repeat(3, 44px);
+      }
+      #tools button {
+        height: 41px;
+      }
+    }
+  </style>
+  <section id="lobby">
+    <header>
+      <strong><b> /// </b>RIFT</strong><span id="online">Connecting</span
+      ><a
+        id="view"
+        title="Switch between local 3D and Unreal Pixel Streaming"
+        role="button"
+        tabindex="0"
+        >Browser 3D</a
+      ><a id="settings" href="#sound">Audio &amp; controls</a
+      ><a id="wallet">Wallet</a>
+    </header>
+    <div class="stage">
+      <main>
+        <small id="map"
+          >01 &nbsp; / &nbsp; PACIFIC HEIGHTS &nbsp; • &nbsp; FREE FOR
+          ALL</small
+        >
+        <h1 id="title">OPEN<br />SEASON</h1>
+        <p id="rules">
+          One life per entry. Earn <b>0.1 devnet SOL</b> per kill. Join a live
+          city or wait for another player. Leave alive to reclaim your entry.
+        </p>
+        <input
+          id="name"
+          maxlength="14"
+          aria-label="Callsign"
+          placeholder="Callsign"
+        />
+        <button id="enter" disabled>
+          Enter lobby &nbsp; / &nbsp; 0.1 SOL &nbsp; ›
+        </button>
+        <button id="practice">
+          Practice against bots &nbsp; · &nbsp; Free
+        </button>
+        <div id="notice">Connecting to server</div>
+        <div id="roster"></div>
+      </main>
+      <button id="showMissions" aria-controls="campaigns" aria-expanded="false">
+        Campaigns
+      </button>
+      <aside id="campaigns" aria-label="Upcoming campaigns">
+        <h2>CAMPAIGNS</h2>
+        <button class="mission gold" disabled>
+          <span class="lock"
+            ><svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <rect x="2" y="7" width="12" height="8" rx="1" />
+              <path d="M5 7V4a3 3 0 016 0v3" /></svg
+            >Coming soon</span
+          >
+          <em>Gold Rush</em
+          ><span class="desc">Be first to find the hidden case.</span>
+          <span class="badge">5 SOL<small>DEVNET</small></span>
+        </button>
+        <button class="mission high" disabled>
+          <span class="lock"
+            ><svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <rect x="2" y="7" width="12" height="8" rx="1" />
+              <path d="M5 7V4a3 3 0 016 0v3" /></svg
+            >Coming soon</span
+          >
+          <em>High Ground</em><span class="desc">Capture the rooftops.</span>
+          <span class="badge"
+            ><svg
+              viewBox="0 0 44 44"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="3"
+              aria-hidden="true"
+            >
+              <circle cx="22" cy="22" r="15" />
+              <circle cx="22" cy="22" r="2" />
+              <path d="M22 0v14m0 16v14M0 22h14m16 0h14" /></svg
+          ></span>
+        </button>
+        <button id="hideMissions">Back to lobby</button>
+      </aside>
+    </div>
+    <footer>
+      <span
+        >WASD / Arrows · Shift sprint · 1 rifle · 2 scope · R reload · E climb ·
+        Esc release</span
+      ><span id="network">SOLANA DEVNET</span>
+    </footer>
+  </section>
+  <dialog id="options">
+    <small>RIFT &nbsp; / &nbsp; Settings</small>
+    <h2>Audio & controls</h2>
+    <label
+      >Effects<input type="range" id="effects" value="85" min="0" max="100"
+    /></label>
+    <label
+      >Music<input type="range" id="music" value="35" min="0" max="100"
+    /></label>
+    <p>
+      Music · J. S. Bach, Prelude in C minor BWV 847, electronic adaptation of
+      the 1866 score.
+    </p>
+    <button id="testSound">Test gunshot & footstep</button>
+    <p>
+      Move with WASD or arrows. Look with your mouse, left-click to fire,
+      right-click to aim. Press 1 for rifle, 2 for sniper, R to reload, Shift to
+      run and E near a gold ladder to climb or descend. Esc releases the mouse.
+      Q leaves while unlocked.
+    </p>
+    <p>
+      Gamepad · D-pad or left stick to move, right stick to look. RT fires, LT
+      aims, Y switches weapons, X reloads, A climbs, LB sprints.
+    </p>
+    <p>
+      Touch · Use the pad to move, drag on the right to look, and use the action
+      buttons. Landscape works best.
+    </p>
+    <button id="done">Done</button>
+  </dialog>
+  <dialog id="panel">
+    <h2>Game wallet</h2>
+    <p id="address"></p>
+    <button id="copy">Copy address</button>
+    <p>
+      Use only test SOL. This wallet is saved in this browser profile. Clearing
+      site data loses access. Never send real funds.
+    </p>
+    <a href="https://faucet.solana.com/" target="_blank" rel="noopener"
+      >Open Solana faucet ↗</a
+    >
+    <p id="history"></p>
+    <button id="close">Done</button>
+  </dialog>
+  <section id="hud" hidden>
+    <div id="scope" hidden><i></i></div>
+    <div id="mapBox">
+      <canvas id="radar" width="260" height="260"></canvas
+      ><span id="bearing"></span>
+    </div>
+    <div id="timer"></div>
+    <div id="feed"></div>
+    <div id="hint"></div>
+    <div id="cross">+</div>
+    <div id="stats">
+      <div id="identity"></div>
+      <div>
+        <div id="health"></div>
+        <div id="life"><div id="bar"></div></div>
+        <div id="score"></div>
+      </div>
+    </div>
+    <div id="actions">
+      <button id="opt">Audio</button><button id="quit">Leave</button>
+    </div>
+    <div id="touch">
+      <div id="pad"><i></i></div>
+      <div id="look"></div>
+      <div id="tools">
+        <button data-btn="switch">1 / 2</button
+        ><button data-btn="reload">R</button
+        ><button data-btn="use">Climb</button>
+        <button data-btn="run">Run</button><button data-btn="aim">Aim</button
+        ><button data-btn="fire">Fire</button>
+      </div>
+    </div>
+    <div id="ammo"></div>
+  </section>
+  <script defer src="/game.js"></script>
+</html>

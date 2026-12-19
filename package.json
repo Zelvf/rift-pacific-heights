@@ -1,0 +1,36 @@
+{
+  "name": "rift",
+  "version": "1.0.0",
+  "description": "A multiplayer WebGL shooter with bot practice, Solana devnet matches and an experimental Unreal renderer",
+  "scripts": {
+    "test": "node match.mjs",
+    "start": "node server.mjs",
+    "build": "esbuild game.js --bundle --minify --outfile=public/game.js",
+    "stream": "RIFT_VIEWS=1 PORT=4173 node server.mjs",
+    "test:stream": "node stream-test.mjs",
+    "bake": "node Unreal/Tools/bake.mjs",
+    "prestart": "npm run build",
+    "prestream": "npm run build"
+  },
+  "keywords": [],
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@epicgames-ps/lib-pixelstreamingfrontend-ue5.7": "^0.3.4",
+    "@epicgames-ps/lib-pixelstreamingsignalling-ue5.7": "^0.5.1",
+    "@solana/web3.js": "^3.2.1",
+    "bs58": "^6.0.0",
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0",
+    "tweetnacl": "^1.0.3",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Zelvf/rift-pacific-heights.git"
+  },
+  "private": true
+}

@@ -1,0 +1,14 @@
+node_modules
+.vault
+.test
+*.log
+
+Unreal
+.git
+.env*
+*.pem
+*.key
+*keypair*.json
+test-ledger
+docs
+public/game.js

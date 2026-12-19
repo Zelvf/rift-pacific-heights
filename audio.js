@@ -1,0 +1,141 @@
+// Public-domain score: Bach WTC I, Prelude in C minor BWV 847.
+// Breitkopf & Härtel 1866, Mutopia #550, transcription by Davide Castellone.
+// Slower electronic keyboard rendering, looped without additional notes.
+import notes from "./bwv847.json";
+let ctx,
+  bus,
+  score,
+  noise,
+  at = 0,
+  n = 0,
+  origin = 0;
+const sliders = ["effects", "music"].map((id) => document.getElementById(id));
+function levels() {
+  sliders.forEach((s, i) => {
+    const value = s.value / 100;
+    localStorage["rift-" + s.id] = s.value;
+    if (ctx)
+      (i ? score : bus).gain.setTargetAtTime(
+        value * value,
+        ctx.currentTime,
+        0.018,
+      );
+  });
+}
+for (const el of sliders) {
+  el.value = localStorage["rift-" + el.id] ?? el.value;
+  el.oninput = () => {
+    unlock();
+    levels();
+  };
+}
+export function unlock() {
+  if (!ctx) {
+    ctx = new AudioContext({ latencyHint: "interactive" });
+    const limit = ctx.createDynamicsCompressor();
+    limit.threshold.value = -12;
+    limit.ratio.value = 8;
+    limit.attack.value = 0.002;
+    limit.release.value = 0.18;
+    const master = ctx.createGain();
+    master.gain.value = 0.64;
+    limit.connect(master);
+    master.connect(ctx.destination);
+    bus = ctx.createGain();
+    bus.connect(limit);
+    score = ctx.createGain();
+    score.connect(limit);
+    noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    let samples = noise.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    levels();
+    origin = ctx.currentTime + 0.1;
+    setInterval(schedule, 70);
+  }
+  if (ctx.state !== "running") ctx.resume().catch(() => {});
+}
+function schedule() {
+  if (ctx.state !== "running") return;
+  let now = ctx.currentTime;
+  const beat = 0.625;
+  while ((at = origin + notes[n][0] * beat) < now + 0.35) {
+    const [, pitch, length] = notes[n];
+    if (at >= now - 0.04 && +sliders[1].value) {
+      const osc = ctx.createOscillator(),
+        g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.value = 440 * 2 ** ((pitch - 69) / 12);
+      osc.connect(g);
+      g.connect(score);
+      const end = at + length * beat + 0.39;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(0.42, at + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, end);
+      osc.start(at);
+      osc.stop(end + 0.01);
+    }
+    if (++n === notes.length) {
+      n = 0;
+      origin += 152 * beat;
+    }
+  }
+}
+function burst(delay, duration, cutoff, level, pan = 0, thud = 0) {
+  if (!ctx || !+sliders[0].value) return;
+  const start = ctx.currentTime + delay;
+  const source = thud ? ctx.createOscillator() : ctx.createBufferSource(),
+    f = ctx.createBiquadFilter(),
+    g = ctx.createGain(),
+    pos = ctx.createStereoPanner();
+  if (thud) {
+    source.frequency.setValueAtTime(thud, start);
+    source.frequency.exponentialRampToValueAtTime(33, start + duration);
+  } else source.buffer = noise;
+  f.type = "lowpass";
+  f.frequency.setValueAtTime(cutoff, start);
+  f.frequency.exponentialRampToValueAtTime(
+    Math.max(90, cutoff * 0.14),
+    start + duration,
+  );
+  g.gain.setValueAtTime(0.00001, start);
+  g.gain.linearRampToValueAtTime(level, start + 0.003);
+  g.gain.exponentialRampToValueAtTime(0.00001, start + duration);
+  pos.pan.value = Math.max(-1, Math.min(1, pan));
+  source.connect(f).connect(g).connect(pos).connect(bus);
+  if (thud) source.start(start);
+  else source.start(start, Math.random() * 0.45);
+  source.stop(start + duration + 0.02);
+}
+export function blast(sniper = false, vol = 1, pan = 0) {
+  burst(0, 0.18, 12000, 1.8 * vol, pan);
+  burst(0, sniper ? 0.63 : 0.33, 370, 0.9 * vol, pan, sniper ? 164 : 220);
+  burst(0.01, sniper ? 1.22 : 0.63, 1700, 1.8 * vol, pan);
+  burst(0.095, 0.5, 2800, 0.39 * vol, -pan);
+  burst(0.22, 0.55, 1140, 0.27 * vol, pan);
+  burst(0.14, 0.07, 7000, 0.24 * vol, pan);
+}
+export function step(level = 1, pan = 0) {
+  burst(0, 0.19, 340, 0.43 * level, pan, 125);
+  burst(0.012, 0.18, 1450, 0.8 * level, pan);
+  burst(0.068, 0.12, 3100, 0.19 * level, pan);
+}
+export function reload() {
+  for (const t of [0, 0.085, 0.62, 0.7, 1.21]) {
+    burst(t, 0.12, 6800, 0.61);
+    burst(t + 0.015, 0.11, 780, 0.32, 0, 330);
+  }
+}
+export function impact(hit) {
+  burst(0, hit ? 0.115 : 0.37, hit ? 8900 : 650, 1.05);
+  burst(0.017, hit ? 0.09 : 0.38, 1200, 0.48, 0, hit ? 990 : 95);
+}
+export function sample() {
+  unlock();
+  blast(true);
+  setTimeout(() => step(), 800);
+}
+export function soundToggle() {
+  const f = sliders[0];
+  f.value = +f.value ? 0 : 85;
+  levels();
+}
