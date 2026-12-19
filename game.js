@@ -2,7 +2,7 @@ import * as T from "three";
 import nacl from "tweetnacl";
 import bs58 from "bs58";
 import { city } from "./city.js";
-import { unlock, impact, sample, soundToggle } from "./audio.js";
+import { unlock, impact, sample, soundToggle, foley } from "./audio.js";
 import { reset, identify, status as updateHUD } from "./hud.js";
 import { operator, uniforms } from "./operator.js";
 import { elevation } from "./map.mjs";
@@ -119,9 +119,62 @@ flash.material = new T.MeshBasicMaterial({ color: 0xffe590 });
 // End of geometry
 import { climate } from "./weather.js";
 const weather = climate(scene, sun, cam);
-let timeOffset = 0;
+import { damageScene } from "./damage.js";
+const damage = damageScene(scene);
+let timeOffset = 0,
+  broken = 0,
+  fallen = 0,
+  streakTimer,
+  previousShot = 0,
+  shakeAt = -200,
+  lastRound = -1000,
+  combo = 0,
+  board = "";
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+$("shake").value = localStorage.cameraShake ?? (reduced ? 0 : 55);
+$("shake").onchange = () => (localStorage.cameraShake = $("shake").value);
+function leaders(state) {
+  const ranked = [...state]
+    .sort((x, y) => y.kills - x.kills || x.name.localeCompare(y.name))
+    .slice(0, 5);
+  const signature = JSON.stringify(ranked.map((p) => [p.id, p.kills]));
+  if (board === signature) return;
+  board = signature;
+  $("ranks").replaceChildren(
+    ...ranked.map((p) => {
+      const row = document.createElement("li"),
+        num = document.createElement("span");
+      num.textContent = p.kills;
+      row.textContent = p.id === id ? "YOU" : p.name;
+      if (p.id === id) row.style.color = "#71f4d3";
+      row.append(num);
+      return row;
+    }),
+  );
+}
+
+import {
+  current,
+  ensure,
+  restore,
+  signIn,
+  signOut,
+  walletPanel,
+  refreshBalance,
+} from "./wallet.js";
+const free = document.documentElement.dataset.free === "1";
+const roomCode = /^#[a-zA-Z0-9-]{5,40}$/.test(location.hash)
+  ? location.hash.slice(1).toLowerCase()
+  : "public";
+if (free) {
+  $("invite").hidden = false;
+  txt("network", "Free play / " + roomCode);
+  window.addEventListener("hashchange", () => location.reload());
+}
 const ws = new WebSocket(
-  (location.protocol === "https:" ? "wss://" : "ws://") + location.host,
+  (location.protocol === "https:" ? "wss://" : "ws://") +
+    location.host +
+    (free ? "/play/" + roomCode : ""),
 );
 const send = (type, data = {}) => {
   if (ws.readyState === 1) ws.send(JSON.stringify({ type, ...data }));
@@ -174,17 +227,21 @@ $("view").onclick = () => {
   send("view", { on: true });
 };
 const notice = (t) => txt("notice", t),
-  refresh = () => send("balance");
+  refresh = () => (free ? refreshBalance() : send("balance"));
 function buttons() {
   $("enter").disabled = paying || !id || playing;
   $("practice").disabled = paying || queued || !id;
   txt(
     "enter",
     queued
-      ? "Leave queue & refund"
+      ? free
+        ? "Leave waiting room"
+        : "Leave queue & refund"
       : paying
         ? "Confirming entry…"
-        : "Enter lobby  /  0.1 SOL  ›",
+        : free
+          ? "Join match · Free"
+          : "Enter lobby  /  0.1 SOL  ›",
   );
 }
 $("name").value =
@@ -195,25 +252,166 @@ function prepare() {
   return { name: $("name").value };
 }
 $("practice").onclick = () => send("practice", prepare());
-$("wallet").onclick = () => {
-  refresh();
-  $("panel").showModal();
+let nonce,
+  joining = false,
+  choice;
+function invite() {
+  const link = location.href;
+  navigator.clipboard.writeText(link).then(
+    () => notice("Room link copied. Send it to your friends."),
+    () => prompt("Copy your room link", link),
+  );
+}
+$("invite").onclick = (e) => {
+  e.preventDefault();
+  invite();
 };
-$("copy").onclick = async () => {
-  await navigator.clipboard.writeText(pub);
-  txt("copy", "Copied");
-};
-$("close").onclick = () => $("panel").close();
-$("enter").onclick = () => {
-  if (queued) return send("leave");
-  if (balance < 101000000) {
-    notice("Fund the game wallet with test SOL, then refresh its balance.");
-    return $("wallet").click();
+function chooseAccount() {
+  if (!choice)
+    choice = new Promise((resolve) => {
+      $("accounts").onclose = () => {
+        choice = null;
+        resolve(!!current());
+      };
+      $("accountStatus").textContent = "";
+      $("accounts").showModal();
+    });
+  return choice;
+}
+$("dismissAccount").onclick = () => $("accounts").close();
+async function select(fn) {
+  try {
+    $("accountStatus").textContent = "Waiting for approval…";
+    const result = await fn();
+    if (!result) {
+      $("accountStatus").textContent = "No account opened.";
+      return;
+    }
+    $("accounts").close();
+  } catch (e) {
+    $("accountStatus").textContent = e.message;
   }
-  paying = true;
-  buttons();
-  send("offer", prepare());
+}
+$("resumeWallet").onclick = () =>
+  select(async () => {
+    const record =
+      (await restore(true)) ||
+      (!free && localStorage.riftDev ? await ensure() : null);
+    if (!record)
+      throw Error(
+        "No PvP browser wallet here. Sign in with your wallet app or create an account.",
+      );
+    return record;
+  });
+$("createAccount").onclick = () => select(() => ensure(true));
+let authenticating;
+for (const name of ["phantom", "solflare"])
+  $(name).onclick = () =>
+    select(async () => {
+      if (!nonce || authenticating)
+        throw Error("Please reconnect and try again.");
+      const proof = await signIn(name, nonce);
+      if (!$("accounts").open) {
+        signOut();
+        return null;
+      }
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          authenticating = null;
+          signOut();
+          reject(Error("Approval timed out. Try again."));
+        }, 12000);
+        authenticating = (ok) => {
+          clearTimeout(timer);
+          authenticating = null;
+          if (ok) resolve(true);
+          else {
+            signOut();
+            reject(Error("Sign-in verification failed."));
+          }
+        };
+        send("login", proof);
+      });
+    });
+$("switchAccount").onclick = () => {
+  try {
+    signOut();
+    send("logout");
+    $("panel").close();
+    chooseAccount().then((ok) => {
+      if (ok) walletPanel();
+    });
+  } catch (e) {
+    messageError(e);
+  }
 };
+function messageError(e) {
+  notice(e.message);
+}
+$("wallet").onkeydown = (e) => {
+  if (e.key === "Enter" || e.key === " ") $("wallet").click();
+};
+$("wallet").onclick = async () => {
+  try {
+    $("panel").classList.toggle("waiting", queued && free);
+    if (paying || (queued && !free)) {
+      notice(
+        "Wait until your entry completes or leave the waiting room first.",
+      );
+      return;
+    }
+    if (local) {
+      refresh();
+      $("panel").showModal();
+      return;
+    }
+    if (!current() && !(await chooseAccount())) return;
+    walletPanel();
+  } catch (e) {
+    messageError(e);
+  }
+};
+async function play() {
+  if (queued) return send("leave");
+  if (joining || paying || playing || !id) return;
+  joining = true;
+  try {
+    const player = prepare();
+    if (free) {
+      if (!current()) {
+        if (localStorage.pvpLoggedOut) {
+          if (!(await chooseAccount())) return;
+        } else if (!(await ensure())) return;
+      }
+      return send("join", player);
+    }
+    if (!local) {
+      if (!current() && !(await chooseAccount())) return;
+      if (current().provider) {
+        notice("Use a browser game wallet for local test entries.");
+        return;
+      }
+      if (pub !== current().address) {
+        pub = current().address;
+        send("wallet", { pub });
+        notice("Checking balance. Press Enter lobby again.");
+        return;
+      }
+    }
+    if (balance < 101000000) {
+      notice("Fund your game wallet with test SOL first.");
+      return $("wallet").click();
+    }
+    paying = true;
+    buttons();
+    send("offer", player);
+  } catch (e) {
+    messageError(e);
+  } finally {
+    joining = false;
+  }
+}
+$("enter").onclick = play;
 function avatar(p) {
   if (hero.userData.appearance === p.face + "-" + p.color) return;
   scene.remove(hero);
@@ -223,6 +421,8 @@ function avatar(p) {
   identify(p);
 }
 function end() {
+  fallen = 0;
+  $("fallen").hidden = true;
   playing = fire = aim = false;
   keys = {};
   me = null;
@@ -242,8 +442,52 @@ ws.onclose = () => {
   notice("Connection closed. Reload to reconnect.");
   txt("online", "Offline");
 };
-ws.onmessage = (e) => {
+ws.onmessage = async (e) => {
   let m = JSON.parse(e.data);
+  if (m.nonce) nonce = m.nonce;
+  if (m.login !== undefined) {
+    authenticating?.(m.login);
+    return;
+  }
+  if (m.compact)
+    m.state = m.compact.map(
+      ([
+        id,
+        x,
+        y,
+        z,
+        a,
+        hp,
+        ammo,
+        kills,
+        face,
+        color,
+        roof,
+        serial,
+        shield,
+        flags,
+        name,
+      ]) => ({
+        id,
+        x: x / 100,
+        y: y / 100,
+        z: z / 100,
+        a: a / 1000,
+        hp,
+        ammo,
+        kills,
+        face,
+        color,
+        roof,
+        serial,
+        shield,
+        climbing: !!(flags & 1),
+        sniper: !!(flags & 2),
+        loading: !!(flags & 4),
+        shot: !!(flags & 8),
+        name,
+      }),
+    );
   if (m.clock) timeOffset = m.clock - Date.now() / 1000;
   if (m.streamLost) {
     fallback();
@@ -265,7 +509,31 @@ ws.onmessage = (e) => {
     id = m.id;
     avatar(m);
     local = m.local;
-    let k = local ? "riftLocal" : "riftDev";
+    if (!local) {
+      try {
+        await restore();
+      } catch {
+        notice(
+          "Wallet storage disabled. Enable browser storage for multiplayer.",
+        );
+      }
+      if (current() && !free) {
+        pub = current().address;
+        send("wallet", { pub });
+      }
+      if (!free) {
+        $("phantom").hidden = true;
+        $("solflare").hidden = true;
+      }
+      notice(
+        free
+          ? "Free match · Invite friends with the link above"
+          : "Devnet only · Open Wallet to sign in",
+      );
+      buttons();
+      return;
+    }
+    let k = "riftLocal";
     key = localStorage[k]
       ? nacl.sign.keyPair.fromSeed(bs58.decode(localStorage[k]))
       : nacl.sign.keyPair();
@@ -279,7 +547,7 @@ ws.onmessage = (e) => {
   }
   if (m.balance !== undefined) {
     balance = m.balance;
-    txt("wallet", (balance / 1e9).toFixed(5) + " SOL  /  Wallet ↗");
+    txt("walletLabel", (balance / 1e9).toFixed(5) + " SOL  /  Wallet ↗");
   }
   if (m.history) {
     let h = $("history");
@@ -321,6 +589,11 @@ ws.onmessage = (e) => {
       );
   }
   if (m.message && paying) {
+    if (!local && (!current() || current().address !== pub)) {
+      paying = false;
+      buttons();
+      return notice("Wallet changed. Retry entry.");
+    }
     let bytes = Uint8Array.from(atob(m.message), (c) => c.charCodeAt(0));
     if (
       bytes.length !== 150 ||
@@ -336,7 +609,13 @@ ws.onmessage = (e) => {
     }
     send("pay", {
       signature: btoa(
-        String.fromCharCode(...nacl.sign.detached(bytes, key.secretKey)),
+        String.fromCharCode(
+          ...(local
+            ? nacl.sign.detached(bytes, key.secretKey)
+            : new Uint8Array(
+                await crypto.subtle.sign("Ed25519", current().signer, bytes),
+              )),
+        ),
       ),
     });
   }
@@ -352,12 +631,18 @@ ws.onmessage = (e) => {
       m.error ||
         (queued
           ? "Waiting for an opponent…"
-          : "Refund requested · Check wallet history"),
+          : free
+            ? "Back in the lobby"
+            : "Refund requested · Check wallet history"),
     );
     setTimeout(refresh, 3500);
   }
   if (m.start) {
     playing = true;
+    broken = previousShot = combo = fallen = 0;
+    board = "";
+    txt("streak", "");
+    $("fallen").hidden = true;
     avatar(m);
     reset();
     clearInput();
@@ -378,6 +663,22 @@ ws.onmessage = (e) => {
   }
   if (m.state && playing) {
     me = m.state.find((p) => p.id === id);
+    leaders(m.state);
+    broken = m.broken || 0;
+    if (me.serial !== previousShot) {
+      const now = performance.now();
+      combo = now - lastRound < 220 ? combo + 1 : 1;
+      previousShot = me.serial;
+      shakeAt = lastRound = now;
+      if (combo >= 4) foley("rage");
+    }
+    if (
+      me.climbing &&
+      Math.floor(performance.now() / 330) !== window.lastClank
+    ) {
+      window.lastClank = Math.floor(performance.now() / 330);
+      foley("ladder");
+    }
     for (let p of m.state)
       if (p !== me) {
         if (!models.has(p.id))
@@ -391,7 +692,19 @@ ws.onmessage = (e) => {
         scene.remove(g);
         models.delete(k);
       }
+    m.free = free;
     updateHUD(m, me, a, touch || padMode);
+  }
+  if (m.prop !== undefined && me)
+    damage.strike(m, Date.now() + timeOffset * 1000, me);
+  if (m.frag) {
+    foley("frag");
+    txt(
+      "streak",
+      "+1  /  " + m.frag + (m.streak >= 2 ? " · " + m.streak + " streak" : ""),
+    );
+    clearTimeout(streakTimer);
+    streakTimer = setTimeout(() => txt("streak", ""), 1450);
   }
   if (m.damage) {
     impact(false);
@@ -409,6 +722,23 @@ ws.onmessage = (e) => {
     feedTimer = setTimeout(() => txt("feed", ""), 2800);
   }
   if (m.result) {
+    if (m.result === "Eliminated" && me) {
+      fallen = performance.now();
+      playing = false;
+      clearInput();
+      foley("down");
+      document.exitPointerLock?.();
+      $("hud").hidden = true;
+      $("fallen").hidden = false;
+      txt(
+        "deathInfo",
+        (m.killer ? "Eliminated by " + m.killer + " · " : "") +
+          m.kills +
+          " kills",
+      );
+      if ($("options").open) $("options").close();
+      await new Promise((resolve) => setTimeout(resolve, 2050));
+    }
     end();
     txt("title", m.result.toUpperCase());
     notice(
@@ -416,8 +746,10 @@ ws.onmessage = (e) => {
         (m.kills === 1 ? " kill • " : " kills • ") +
         (m.practice
           ? "Practice complete"
-          : (m.kills * 0.1).toFixed(1) +
-            " SOL earned • Check wallet for settlement"),
+          : free
+            ? "Join again for free"
+            : (m.kills * 0.1).toFixed(1) +
+              " SOL earned • Check wallet for settlement"),
     );
     setTimeout(refresh, 6000);
   }
@@ -598,25 +930,38 @@ setInterval(() => {
   pendingUse = quickFire = false;
 }, 33);
 setInterval(() => {
-  if (!playing && id) refresh();
+  if (!playing && id && (local || current())) refresh();
 }, 20000);
 function render(t) {
   requestAnimationFrame(render);
-  if (!playing && t - (render.last || 0) < 50) return;
+  if (!playing && !fallen && t - (render.last || 0) < 50) return;
   render.last = t;
   $("scope").hidden = !me || !scope();
   if (streamHost) {
     streamHost.style.display = me ? "block" : "none";
     if (me) return;
   }
+  damage.frame(Date.now() + timeOffset * 1000, !!me, broken);
   hero.visible = !me;
   hero.animate(t);
   for (let g of models.values()) g.animate(t);
-  gun.visible = !!me && !scope() && !me.climbing;
+  gun.visible = !!me && !scope() && !me.climbing && !fallen;
   flash.visible = !!me?.shot;
   if (me) {
     cam.position.set(me.x, 1.6 + me.y, me.z);
-    cam.rotation.set(b, a, 0, "YXZ");
+    const recoil =
+      ((Math.max(0, 1 - (t - shakeAt) / 145) * Number($("shake").value)) /
+        100) *
+      (me.sniper ? 0.023 : 0.015) *
+      (combo >= 4 ? 1.45 : 1);
+    const fall = fallen ? Math.min(1, (t - fallen) / 680) : 0;
+    cam.position.y -= 1.32 * fall * fall;
+    cam.rotation.set(
+      b + recoil * 0.95 - (reduced ? 0 : 0.24 * fall),
+      a + recoil * Math.sin(t * 0.19),
+      recoil * Math.cos(t * 0.11) + (reduced ? 0 : fall * 0.94),
+      "YXZ",
+    );
     gun.position.set(
       aim ? 0 : 0.27,
       (aim ? -0.19 : -0.29) +

@@ -120,6 +120,10 @@ export function step(level = 1, pan = 0) {
   burst(0.068, 0.12, 3100, 0.19 * level, pan);
 }
 export function reload() {
+  burst(0, 0.23, 550, 0.57, 0, 174);
+  burst(0.36, 0.29, 2800, 0.61, 0.32);
+  burst(0.91, 0.14, 5200, 0.67, -0.18);
+  burst(1.27, 0.2, 1300, 0.65, 0, 255);
   for (const t of [0, 0.085, 0.62, 0.7, 1.21]) {
     burst(t, 0.12, 6800, 0.61);
     burst(t + 0.015, 0.11, 780, 0.32, 0, 330);
@@ -138,4 +142,39 @@ export function soundToggle() {
   const f = sliders[0];
   f.value = +f.value ? 0 : 85;
   levels();
+}
+export function foley(kind, volume = 1) {
+  if (kind === "down") {
+    burst(0, 1.3, 540, 0.85, 0, 140);
+    burst(0.08, 1.4, 610, 0.65);
+    burst(0.72, 0.55, 240, 0.45, 0, 90);
+  }
+  if (kind === "frag") {
+    burst(0, 0.2, 4100, 0.45);
+    burst(0.04, 0.26, 1950, 0.56, 0, 385);
+  }
+  if (kind === "bird") {
+    for (const t of [0, 0.095, 0.16]) {
+      burst(t, 0.095, 2100, 0.27 * volume, 0, 830);
+      burst(t, 0.24, 1300, 0.4 * volume);
+    }
+  }
+  if (kind === "crate") {
+    for (let i = 0; i < 5; i++)
+      burst(i * 0.051, 0.36, 1820, 0.6 * volume, Math.random() - 0.5);
+    burst(0, 0.32, 800, 0.55 * volume, 0, 155);
+  }
+  if (kind === "lamp") {
+    for (let i = 0; i < 9; i++)
+      burst(i * 0.032, 0.14, 10900, 0.46 * volume, Math.random() - 0.5);
+  }
+  if (kind === "rage") {
+    burst(0.015, 0.26, 200, 0.68, 0, 108);
+    burst(0.042, 0.33, 6800, 0.71);
+    burst(0.12, 0.41, 1700, 0.36, -0.52);
+  }
+  if (kind === "ladder") {
+    burst(0, 0.14, 950, 0.28, 0, 600);
+    burst(0.04, 0.1, 6000, 0.21);
+  }
 }

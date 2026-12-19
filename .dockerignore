@@ -12,3 +12,7 @@ Unreal
 test-ledger
 docs
 public/game.js
+
+dist/
+.wrangler/
+.dev.vars*

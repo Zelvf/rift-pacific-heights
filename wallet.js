@@ -1,0 +1,381 @@
+// Browser-only disposable devnet signer. No RPC or game server receives the private key.
+import nacl from "tweetnacl";
+import bs58 from "bs58";
+import { PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
+const $ = (id) => document.getElementById(id);
+const genesis = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+const endpoint = "https://api.devnet.solana.com";
+const format = (n) =>
+  (Number(n) / 1e9).toFixed(9).replace(/0+$/, "").replace(/\.$/, "");
+let active,
+  loading,
+  db,
+  pending,
+  processing = false,
+  checked = false;
+async function rpc(method, params = []) {
+  const r = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    signal: AbortSignal.timeout(12500),
+  });
+  if (!r.ok) throw Error("Devnet unavailable. Retry later.");
+  const body = await r.json();
+  if (body.error)
+    throw Error(
+      body.error.message?.slice(0, 120) || "Devnet rejected request.",
+    );
+  return body.result;
+}
+async function check() {
+  if (!checked && (await rpc("getGenesisHash")) !== genesis)
+    throw Error("Wrong chain. Devnet only.");
+  checked = true;
+}
+function store(op, record) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("keys", op === "get" ? "readonly" : "readwrite");
+    const s = tx.objectStore("keys");
+    const req =
+      op === "get"
+        ? s.get("devnet")
+        : op === "put"
+          ? s.put(record, "devnet")
+          : s.add(record, "devnet");
+    tx.oncomplete = () => resolve(req.result);
+    tx.onabort = () =>
+      reject(Error("Wallet storage unavailable. Reload and try again."));
+  });
+}
+async function connect() {
+  if (db) return;
+  db = await new Promise((resolve, reject) => {
+    const open = indexedDB.open("pvp-signer", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("keys");
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () =>
+      reject(Error("Allow browser storage to create a game wallet."));
+  });
+}
+async function firstUse(replace = false) {
+  await connect();
+  let found = await store("get");
+  if (found && !replace) return found;
+  const old = replace ? null : localStorage.getItem("riftDev");
+  const pair = old
+    ? nacl.sign.keyPair.fromSeed(bs58.decode(old))
+    : nacl.sign.keyPair();
+  const priv = pair.secretKey;
+  const pkcs = Uint8Array.from([
+    48,
+    46,
+    2,
+    1,
+    0,
+    48,
+    5,
+    6,
+    3,
+    43,
+    101,
+    112,
+    4,
+    34,
+    4,
+    32,
+    ...priv.slice(0, 32),
+  ]);
+  const signer = await crypto.subtle.importKey(
+    "pkcs8",
+    pkcs,
+    "Ed25519",
+    false,
+    ["sign"],
+  );
+  pkcs.fill(0);
+  const record = { signer, address: bs58.encode(pair.publicKey) };
+  const modal = $("backup");
+  try {
+    const ok = await new Promise((resolve) => {
+      $("oneTime").textContent = bs58.encode(priv);
+      $("saved").checked = false;
+      $("acceptKey").disabled = true;
+      $("saved").onchange = () =>
+        ($("acceptKey").disabled = !$("saved").checked);
+      $("acceptKey").onclick = () => {
+        $("oneTime").textContent = "";
+        modal.close("saved");
+      };
+      $("cancelKey").onclick = () => {
+        $("oneTime").textContent = "";
+        modal.close("cancel");
+      };
+      modal.returnValue = "";
+      modal.onclose = () =>
+        resolve(modal.returnValue === "saved" && $("saved").checked);
+      modal.showModal();
+    });
+    if (!ok) return null;
+    await store(replace ? "put" : "add", record);
+    if (old) localStorage.removeItem("riftDev");
+    return record;
+  } finally {
+    priv.fill(0);
+    $("oneTime").textContent = "";
+  }
+}
+export async function ensure(replace = false) {
+  if (active && !replace) return active;
+  if (!loading)
+    loading = firstUse(replace).finally(() => {
+      loading = null;
+    });
+  const next = await loading;
+  if (!next) return null;
+  active = next;
+  if (active) {
+    localStorage.removeItem("pvpLoggedOut");
+    $("address").textContent = active.address;
+    refreshBalance();
+  }
+  return active;
+}
+export async function restore(explicit = false) {
+  if (!explicit && localStorage.pvpLoggedOut) return null;
+  await connect();
+  active = await store("get");
+  if (active) {
+    localStorage.removeItem("pvpLoggedOut");
+    $("address").textContent = active.address;
+    refreshBalance();
+  }
+  return active;
+}
+export async function refreshBalance() {
+  if (!active) return;
+  const account = active;
+  if ($("walletLabel").textContent.includes("Sign in")) $("walletLabel").textContent = "Wallet · Devnet";
+  try {
+    await check();
+    const n = (
+      await rpc("getBalance", [account.address, { commitment: "confirmed" }])
+    ).value;
+    if (account !== active) return;
+    $("funds").textContent = format(n) + " devnet SOL";
+    $("walletLabel").textContent = format(n) + " SOL · DEV";
+  } catch {
+    if (account === active)
+      $("funds").textContent = "Balance unavailable. Retry refresh.";
+  }
+}
+const message = (t) => ($("transferStatus").textContent = t);
+export function walletPanel() {
+  if (!active) return;
+  $("panel").showModal();
+  refreshBalance();
+}
+$("copyAddress").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(active.address);
+    message("Receive address copied.");
+  } catch {
+    message("Select and copy the public address above.");
+  }
+};
+$("refreshFunds").onclick = refreshBalance;
+$("closeWallet").onclick = () => $("panel").close();
+$("cancelTransfer").onclick = () => {
+  pending = null;
+  $("reviewBox").hidden = true;
+  $("transfer").hidden = false;
+};
+$("transfer").onsubmit = async (e) => {
+  e.preventDefault();
+  if (processing || !active) return;
+  const raw = $("amount").value.trim(),
+    recipient = $("recipient").value.trim();
+  try {
+    processing = true;
+    $("review").disabled = true;
+    message("Checking network and fee…");
+    if (!/^(0|[1-9]\d{0,6})(\.\d{1,9})?$/.test(raw))
+      throw Error("Enter a positive amount with up to nine decimals.");
+    const [whole, frac = ""] = raw.split("."),
+      lamports = BigInt(whole) * 1000000000n + BigInt(frac.padEnd(9, "0"));
+    if (lamports <= 0n || lamports > BigInt(Number.MAX_SAFE_INTEGER))
+      throw Error("Invalid transfer amount.");
+    const to = new PublicKey(recipient),
+      from = new PublicKey(active.address);
+    if (
+      !PublicKey.isOnCurve(to.toBytes()) ||
+      recipient === active.address ||
+      to.toString() !== recipient ||
+      recipient === SystemProgram.programId.toString()
+    )
+      throw Error("Use another standard Solana wallet address.");
+    await check();
+    const [latest, bal] = await Promise.all([
+      rpc("getLatestBlockhash", [{ commitment: "confirmed" }]),
+      rpc("getBalance", [active.address, { commitment: "confirmed" }]),
+    ]);
+    const tx = new Transaction({
+      feePayer: from,
+      recentBlockhash: latest.value.blockhash,
+    }).add(
+      SystemProgram.transfer({
+        fromPubkey: from,
+        toPubkey: to,
+        lamports: Number(lamports),
+      }),
+    );
+    const bytes = tx.serializeMessage();
+    const fee = (
+      await rpc("getFeeForMessage", [
+        btoa(String.fromCharCode(...bytes)),
+        { commitment: "confirmed" },
+      ])
+    ).value;
+    if (!Number.isSafeInteger(fee) || fee < 0)
+      throw Error("Fee unavailable, please retry.");
+    if (BigInt(bal.value) < lamports + BigInt(fee))
+      throw Error("Not enough devnet SOL to cover amount and fee.");
+    pending = { bytes, tx, from, until: Date.now() + 40000 };
+    $("reviewText").textContent =
+      "Recipient " +
+      recipient +
+      "\nAmount " +
+      format(lamports) +
+      " SOL\nNetwork fee " +
+      format(fee) +
+      " SOL\nTotal " +
+      format(lamports + BigInt(fee)) +
+      " devnet SOL";
+    $("transfer").hidden = true;
+    $("reviewBox").hidden = false;
+    message("Check the full address. Confirmed transfers cannot be undone.");
+  } catch (err) {
+    message(err.message);
+  } finally {
+    processing = false;
+    $("review").disabled = false;
+  }
+};
+$("confirmTransfer").onclick = async () => {
+  if (!pending || processing) return;
+  const { bytes, tx, from, until } = pending;
+  pending = null;
+  processing = true;
+  $("confirmTransfer").disabled = true;
+  $("cancelTransfer").disabled = true;
+  let sig;
+  try {
+    if (Date.now() > until) throw Error("Quote expired. Review again.");
+    const signature = await signTransfer(tx, bytes);
+    tx.addSignature(from, signature);
+    const raw = await tx.serialize();
+    sig = bs58.encode(signature);
+    $("receipt").href =
+      "https://explorer.solana.com/tx/" + sig + "?cluster=devnet";
+    $("receipt").hidden = false;
+    message("Sending on devnet…");
+    const sent = await rpc("sendTransaction", [
+      btoa(String.fromCharCode(...raw)),
+      { encoding: "base64", preflightCommitment: "confirmed", maxRetries: 3 },
+    ]);
+    if (sent !== sig) throw Error("Unexpected signature.");
+    for (let i = 0; i < 18; i++) {
+      await new Promise((r) => setTimeout(r, 1300));
+      const status = (await rpc("getSignatureStatuses", [[sig]])).value[0];
+      if (status?.err) {
+        message("Transaction failed. Check the receipt.");
+        return;
+      }
+      if (["confirmed", "finalized"].includes(status?.confirmationStatus)) {
+        message("Transfer confirmed on devnet.");
+        $("transfer").reset();
+        return;
+      }
+    }
+    throw Error("Pending");
+  } catch (e) {
+    message(
+      sig
+        ? "Confirmation unavailable. Check the receipt before retrying."
+        : e.message,
+    );
+  } finally {
+    processing = false;
+    $("confirmTransfer").disabled = false;
+    $("cancelTransfer").disabled = false;
+    $("reviewBox").hidden = true;
+    $("transfer").hidden = false;
+    refreshBalance();
+  }
+};
+
+export function current() {
+  return active;
+}
+export async function signTransfer(tx, bytes) {
+  if (!active) throw Error("Sign in first.");
+  if (!active.provider)
+    return new Uint8Array(
+      await crypto.subtle.sign("Ed25519", active.signer, bytes),
+    );
+  const provider = active.provider;
+  if (provider.publicKey?.toString() !== active.address)
+    throw Error("Wallet changed. Sign in again.");
+  const approved = await provider.signTransaction(tx);
+  const sig = new Uint8Array(approved.signature);
+  if (!nacl.sign.detached.verify(bytes, sig, bs58.decode(active.address)))
+    throw Error("Signature mismatch.");
+  return sig;
+}
+export async function signIn(type, challenge) {
+  const provider =
+    type === "phantom"
+      ? window.phantom?.solana ||
+        (window.solana?.isPhantom ? window.solana : null)
+      : window.solflare;
+  if (!provider)
+    throw Error(
+      "Open this page in the " +
+        type +
+        " wallet browser or install its browser extension.",
+    );
+  await provider.connect();
+  const address = provider.publicKey?.toString();
+  if (!address) throw Error("No wallet selected.");
+  const text =
+    location.origin +
+    " requests a PvP sign-in.\nWallet: " +
+    address +
+    "\nThis does not authorize a transaction.\nNonce: " +
+    challenge;
+  const bytes = new TextEncoder().encode(text);
+  const response = await provider.signMessage(bytes, "utf8");
+  const sig = Uint8Array.from(response.signature ?? response);
+  if (!nacl.sign.detached.verify(bytes, sig, bs58.decode(address)))
+    throw Error("Signature mismatch.");
+  active = { address, provider };
+  localStorage.pvpLoggedOut = "1";
+  $("address").textContent = address;
+  refreshBalance();
+  return { address, signature: bs58.encode(sig) };
+}
+export function signOut() {
+  if (processing) throw Error("Wait for the transfer to finish.");
+  active?.provider?.disconnect?.();
+  active = null;
+  pending = null;
+  localStorage.pvpLoggedOut = "1";
+  $("transfer").reset();
+  $("reviewBox").hidden = true;
+  $("transfer").hidden = false;
+  $("receipt").hidden = true;
+  $("address").textContent = "";
+  $("funds").textContent = "";
+  message("");
+  $("walletLabel").textContent = "Wallet · Sign in";
+}

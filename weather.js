@@ -8,6 +8,7 @@ export function climate(scene, sun, cam) {
     o.material?.map?.image?.src?.endsWith("block.png"),
   );
   const lamps = [];
+  scene.userData.lamps = [];
   const lens = new T.MeshBasicMaterial({ color: 0xffd799 });
   const pole = new T.MeshStandardMaterial({ color: 0x293039 });
   for (const z of [-35, 0, 35])
@@ -26,6 +27,7 @@ export function climate(scene, sun, cam) {
       arm.position.set(0.9 * x, y + 4.57, z);
       scene.add(stand, arm, bulb, light);
       lamps.push(light);
+      scene.userData.lamps.push([stand, arm, bulb, light]);
     }
   const n = 1700,
     arr = new Float32Array(n * 6),

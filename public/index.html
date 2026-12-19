@@ -3,7 +3,7 @@
   <meta charset="utf-8" /><meta
     name="viewport"
     content="width=device-width,initial-scale=1"
-  /><title>RIFT / Pacific Heights</title>
+  /><title>PvP — Player vs Player</title>
   <style>
     #hud {
       z-index: 5;
@@ -767,10 +767,40 @@
         height: 41px;
       }
     }
-  </style>
+   .brand{display:flex;align-items:center;gap:10px}.brand span{font-size:9px;width:60px;color:#fdb669}
+#invite{background:#ffab48;color:#111e23;padding:10px 14px;cursor:pointer}
+#accounts button,#panel button,#panel input,#backup button{margin-top:7px}dialog{max-height:90dvh;overflow:auto;word-break:normal}
+dialog code{display:block;padding:13px;background:#081116;word-break:break-all;user-select:all;font:14px monospace}
+#backup input{width:18px;height:18px;margin-right:10px}#backup label{display:flex;align-items:center;line-height:1.4;margin-bottom:8px}
+.walletRow{display:flex;justify-content:space-between;margin:12px 0}#reviewText{white-space:pre-wrap;overflow-wrap:anywhere}#transferStatus{color:#ffb85c}#confirmTransfer,#acceptKey,#createAccount{background:#ed9f45;color:#0b1820}
+#leaders{position:absolute;top:19%;right:3%;background:#061118c7;border-left:2px solid #ffad51;padding:12px;font-size:11px;min-width:170px}
+#ranks{margin:7px 0 0;padding-left:20px}#ranks li{padding:3px 0}#ranks span{float:right;margin-left:12px}
+#streak{position:absolute;top:59%;left:50%;transform:translateX(-50%);color:#ffb854;font-size:15px}
+#fallen{position:fixed;inset:0;z-index:12;display:grid;place-content:center;text-align:center;background:radial-gradient(ellipse,transparent,#270305c9);backdrop-filter:grayscale(1);pointer-events:none}
+#fallen strong{font:italic 1000 clamp(54px,12vw,150px)/1 Arial;color:#ff5339;letter-spacing:-.07em;animation:drop .52s ease-out both}#fallen small{letter-spacing:6px;color:white}
+@keyframes drop{from{transform:scale(1.45);opacity:0}to{transform:scale(1);opacity:1}}
+@media(max-width:900px){header{flex-wrap:wrap;gap:8px}#leaders{top:28%;font-size:9px;min-width:108px;padding:5px}#ranks li:nth-child(n+4){display:none}.brand span{display:none}}
+@media(max-height:500px){#leaders{top:24%;font-size:8px;min-width:95px;padding:4px}#ranks li:nth-child(n+3){display:none}}
+@media(prefers-reduced-motion:reduce){#fallen strong{animation:none}}
+header {position:sticky;top:0;z-index:8;flex-shrink:0;flex-wrap:wrap;background:linear-gradient(#071117ee,#071117bb);padding:8px}
+#lobby {height:100dvh;scroll-padding-top:100px}
+#wallet {display:inline-flex;align-items:center;gap:9px;white-space:nowrap;min-height:44px;border:1px solid #ffad5170;border-radius:8px;letter-spacing:.5px}
+#wallet:hover,#wallet:focus-visible {background:#352818;border-color:#ffad51}
+@media(max-width:900px){#wallet{padding:6px 9px}#invite{padding:8px}}
+@media(max-width:760px){#campaigns.open{z-index:9}#lobby:has(#campaigns.open) header{z-index:10;background:transparent;pointer-events:none;border:0}#lobby:has(#campaigns.open) header>*:not(#wallet){visibility:hidden}#wallet{pointer-events:auto}#campaigns.open{padding-top:94px;scroll-padding-top:94px}}
+#panel.waiting :is(#transfer,#reviewBox,#switchAccount){display:none}
+#panel.waiting::before{content:"Leave the waiting room to send SOL or switch accounts.";display:block;color:#ffad51}
+</style>
   <section id="lobby">
     <header>
-      <strong><b> /// </b>RIFT</strong><span id="online">Connecting</span
+      <a id="wallet" role="button" tabindex="0" aria-label="Open wallet">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 7V6q0-2 2-2l13-2v5M21 11V9q0-2-2-2H3v12q0 2 2 2h14q2 0 2-2v-3"/>
+          <path d="M22 11h-6a2.5 2.5 0 0 0 0 5h6z"/><circle cx="16.5" cy="13.5" r=".55"/>
+        </svg>
+        <span id="walletLabel">Wallet · Sign in</span>
+      </a>
+      <div class="brand"><strong><b> /// </b>PvP</strong><span>Player vs Player</span></div><span id="online">Connecting</span
       ><a
         id="view"
         title="Switch between local 3D and Unreal Pixel Streaming"
@@ -778,7 +808,7 @@
         tabindex="0"
         >Browser 3D</a
       ><a id="settings" href="#sound">Audio &amp; controls</a
-      ><a id="wallet">Wallet</a>
+      ><a id="invite" href="#" hidden>Copy invite link</a>
     </header>
     <div class="stage">
       <main>
@@ -866,7 +896,7 @@
     </footer>
   </section>
   <dialog id="options">
-    <small>RIFT &nbsp; / &nbsp; Settings</small>
+    <small>PvP &nbsp; / &nbsp; Settings</small>
     <h2>Audio & controls</h2>
     <label
       >Effects<input type="range" id="effects" value="85" min="0" max="100"
@@ -874,10 +904,7 @@
     <label
       >Music<input type="range" id="music" value="35" min="0" max="100"
     /></label>
-    <p>
-      Music · J. S. Bach, Prelude in C minor BWV 847, electronic adaptation of
-      the 1866 score.
-    </p>
+<label>Camera shake<input id="shake" type="range" min="0" max="100" value="55"></label>
     <button id="testSound">Test gunshot & footstep</button>
     <p>
       Move with WASD or arrows. Look with your mouse, left-click to fire,
@@ -895,20 +922,37 @@
     </p>
     <button id="done">Done</button>
   </dialog>
-  <dialog id="panel">
-    <h2>Game wallet</h2>
-    <p id="address"></p>
-    <button id="copy">Copy address</button>
-    <p>
-      Use only test SOL. This wallet is saved in this browser profile. Clearing
-      site data loses access. Never send real funds.
-    </p>
-    <a href="https://faucet.solana.com/" target="_blank" rel="noopener"
-      >Open Solana faucet ↗</a
-    >
-    <p id="history"></p>
-    <button id="close">Done</button>
-  </dialog>
+<dialog id="accounts">
+ <small>PvP / Devnet only</small><h2>Sign in with a wallet</h2>
+ <p>Approve a sign-in message in your wallet. No transaction or private key entry is required. Use a dedicated devnet wallet.</p>
+ <button id="phantom">Sign in with Phantom</button><button id="solflare">Sign in with Solflare</button>
+ <button id="resumeWallet">Use saved browser wallet</button>
+ <button id="createAccount">Create new account</button>
+ <p id="accountStatus" role="status"></p>
+ <button id="dismissAccount">Cancel</button>
+</dialog>
+<dialog id="backup">
+ <small>New PvP wallet · Devnet only</small><h2>Save your private key now</h2>
+ <p>This is the only time PvP will show this key. Save it privately in a password manager. Never send it to anyone or use this wallet for real funds.</p>
+ <code id="oneTime" translate="no"></code>
+ <p>After you save it, this browser remembers the wallet. Clearing site data or replacing this account removes your local access. For another device, first import the saved key in a trusted wallet app, then approve sign-in from that app.</p>
+ <label><input id="saved" type="checkbox">I saved the key and understand this replaces the browser wallet.</label>
+ <button id="acceptKey" disabled>Continue</button><button id="cancelKey">Cancel</button>
+</dialog>
+<dialog id="panel">
+ <small>Devnet only · Never send real funds</small><h2 id="funds">Checking balance…</h2>
+ <h3>Receive</h3><code id="address"></code>
+ <button id="copyAddress">Copy receive address</button>
+ <div class="walletRow"><a id="refreshFunds" role="button">Refresh</a><a href="https://faucet.solana.com/" target="_blank" rel="noreferrer">Devnet faucet ↗</a></div>
+ <form id="transfer"><h3>Send devnet SOL</h3>
+ <input id="recipient" required placeholder="Recipient wallet address" aria-label="Recipient wallet address" autocomplete="off">
+ <input id="amount" required inputmode="decimal" placeholder="Amount in devnet SOL" aria-label="Amount in devnet SOL" autocomplete="off">
+ <button id="review">Review transfer</button></form>
+ <section id="reviewBox" hidden><p id="reviewText"></p><button id="confirmTransfer">Confirm send</button><button id="cancelTransfer">Cancel</button></section>
+ <p id="transferStatus" role="status"></p><a id="receipt" target="_blank" rel="noreferrer" hidden>Check receipt ↗</a>
+ <p id="history"></p><button id="switchAccount">Sign out / Switch wallet</button><button id="closeWallet">Done</button>
+</dialog>
+<div id="fallen" hidden><small>PLAYER VS PLAYER</small><strong>DOWNED</strong><p id="deathInfo"></p></div>
   <section id="hud" hidden>
     <div id="scope" hidden><i></i></div>
     <div id="mapBox">
@@ -916,7 +960,7 @@
       ><span id="bearing"></span>
     </div>
     <div id="timer"></div>
-    <div id="feed"></div>
+    <div id="leaders"><b>LEADERBOARD</b><ol id="ranks"></ol></div><div id="streak"></div><div id="feed"></div>
     <div id="hint"></div>
     <div id="cross">+</div>
     <div id="stats">

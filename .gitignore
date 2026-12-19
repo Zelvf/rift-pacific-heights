@@ -19,3 +19,7 @@ public/game.js
 Unreal/Content/RiftData/City.bin
 Unreal/Tools/leaf.png
 Unreal/Content/RiftMaterials/
+
+dist/
+.wrangler/
+.dev.vars*

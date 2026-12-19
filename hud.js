@@ -90,7 +90,7 @@ export function status(m, me, yaw, hands) {
   $("score").textContent =
     me.kills +
     " kills" +
-    (m.practice ? "" : " · " + (me.kills * 0.1).toFixed(1) + " SOL");
+    (m.practice || m.free ? "" : " · " + (me.kills * 0.1).toFixed(1) + " SOL");
   $("ammo").textContent =
     (me.sniper ? "M7  /  6×" : "AR  /  Auto") +
     "\n" +
@@ -103,7 +103,9 @@ export function status(m, me, yaw, hands) {
         ? (hands ? "Climb / A" : "E") +
           (me.roof >= 0 ? " · Descend" : " · Climb roof")
         : m.state.length === 1
-          ? "Waiting for opponents · Leave to recover entry"
+          ? m.free
+            ? "Waiting for opponents · Your room is open"
+            : "Waiting for opponents · Leave to recover entry"
           : !hands && !document.pointerLockElement
             ? "Click to aim · Q to leave"
             : "";

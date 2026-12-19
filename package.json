@@ -10,7 +10,10 @@
     "test:stream": "node stream-test.mjs",
     "bake": "node Unreal/Tools/bake.mjs",
     "prestart": "npm run build",
-    "prestream": "npm run build"
+    "prestream": "npm run build",
+    "cloud:build": "node cloud/build.mjs",
+    "cloud:dev": "npm run cloud:build && wrangler dev --port 8787",
+    "cloud:deploy": "npm run cloud:build && wrangler deploy"
   },
   "keywords": [],
   "license": "ISC",
@@ -26,7 +29,9 @@
     "ws": "^8.23.4"
   },
   "devDependencies": {
-    "playwright-core": "^1.66.1"
+    "playwright-core": "^1.66.1",
+    "sharp": "^0.35.6",
+    "wrangler": "^4.176.0"
   },
   "repository": {
     "type": "git",

@@ -1,12 +1,20 @@
-# RIFT • Pacific Heights
+# PvP • Player vs Player • Pacific Heights
 
 Desktop WebGL first-person multiplayer shooter. This build uses Solana devnet and has no mainnet switch. It runs a single 96 m by 96 m arena with a shared matchmaking queue and separate practice matches.
 
 The original neighborhood takes inspiration from San Francisco. It uses generated facade and face textures on custom 3D geometry. The streets slope toward the bay. Buildings are exterior-only, vehicles are stationary cover, and the bridge and skyline are scenery. The server assigns a random face and uniform from ten of each. Active appearances stay unique for the first ten players.
 
-![RIFT lobby and campaign previews](docs/lobby.jpg)
+![PvP • Player vs Player lobby and campaign previews](docs/lobby.jpg)
 
-## Quick start
+## Cloudflare multiplayer
+
+Install Node.js 24, run `npm ci`, then use `npm run cloud:dev` for local play. To publish your own instance, change the Worker name in wrangler.jsonc, run `npx wrangler login`, then `npm run cloud:deploy`. The Worker serves static assets and uses a SQLite Durable Object per room. Check your account quotas before sharing.
+
+Share the full URL including its room fragment with friends. Anyone with the link can join. Choose **Join match · Free**. The first entrant waits for a second player. Up to 16 can play at once. This deployment has no paid entry or SOL rewards. The live leaderboard resets when the city empties. Shoot crates, lamps or wandering chickens for environmental effects. Only player eliminations count toward kills. Adjust camera shake in Audio & controls.
+
+The wallet icon stays at the top left outside matches. Use a dedicated devnet account. Approve a signed message in Phantom or Solflare, or create a browser wallet. Joining without an account can create one. Save the private key privately on the one-time backup screen. Clearing site data or replacing the browser wallet removes local access. To use that address elsewhere, first import your backup in a trusted wallet app and select the same account when signing in. Never enter a private key on the game site. Review transfers and fees before confirming. Leave the waiting room before sending or switching accounts.
+
+## Node server quick start
 
 Install Node.js 24 and use a WebGL 2 browser. The server checks the Solana devnet genesis hash on startup, so an internet connection is needed even for practice.
 
@@ -31,9 +39,9 @@ Practice starts against five bots with no entry cost or prizes. In the lobby, us
 - The minimap shows gold ladder markers and brief red gunfire contacts. Approach a gold ladder and press E, gamepad A or Climb. Wait for the climb to finish. Use the ladder again to descend. The four central roofs are accessible.
 - Escape releases the cursor. Select Leave or press Q after releasing the cursor. M toggles effects. Opening settings during combat does not pause the match.
 
-For paid play, use two separate browser profiles or devices on the same server. Each profile has a browser-local game wallet. Open Wallet, copy the address and request devnet SOL at https://faucet.solana.com. Allow at least 0.101 SOL per profile. Reopen Wallet to refresh. Never use real assets. Site data deletion loses the key. There is no external wallet or withdrawal interface.
+For paid play, use two separate browser profiles or devices on the same server. Each profile has a browser-local game wallet. Open Wallet, copy the address and request devnet SOL at https://faucet.solana.com. Allow at least 0.101 SOL per profile. Reopen Wallet to refresh. Never use real assets. Back up your game wallet before clearing site data.
 
-## Match rules
+## Node server devnet match rules
 
 The first paid entrant waits until a second connects. The live city then accepts new arrivals continuously, with a 16-player simultaneous limit. Each new player has three seconds of spawn protection and cannot fire during that time. There is no round timer. The last survivor can remain for the next challenger or leave. The city resets when empty. A full city rejects new entry requests. Payments already in flight wait for a vacancy if the last slot fills during confirmation.
 
