@@ -11,6 +11,9 @@
     "bake": "node Unreal/Tools/bake.mjs",
     "prestart": "npm run build",
     "prestream": "npm run build",
+    "mainnet:build": "node cloud/build.mjs --paid",
+    "mainnet:deploy": "npm run mainnet:build && wrangler deploy --config wrangler.mainnet.jsonc",
+    "test:stake": "node stake-test.mjs",
     "cloud:build": "node cloud/build.mjs",
     "cloud:dev": "npm run cloud:build && wrangler dev --port 8787",
     "cloud:deploy": "npm run cloud:build && wrangler deploy"

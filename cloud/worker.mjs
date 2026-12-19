@@ -1,13 +1,17 @@
+import { Bank } from "./bank.mjs";
 import bs58 from "bs58";
 import { DurableObject } from "cloudflare:workers";
 import { createArena, applyInput } from "../arena.mjs";
 export default {
   fetch(request, env) {
     const url = new URL(request.url);
+    if (env.PAID && url.pathname === "/health")
+      return env.ROOMS.getByName("mainnet").fetch(request);
     if (url.pathname === "/health")
       return Response.json({ game: "PvP", mode: "free" });
     const match = url.pathname.match(/^\/play\/([a-z0-9-]{1,48})$/);
-    if (!match) return new Response("Unknown room", { status: 404 });
+    if (!match || (env.PAID && match[1] !== "mainnet"))
+      return new Response("Unknown room", { status: 404 });
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
       return new Response("WebSocket required", { status: 426 });
     if (request.headers.get("Origin") !== url.origin)
@@ -53,12 +57,45 @@ export class CityRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.players = new Set();
-    this.arena = createArena(send, undefined, undefined, 48);
+    if (env.PAID) this.bank = new Bank(ctx, env);
+    this.arena = createArena(send, this.bank?.award, this.bank?.locks, 48);
     this.last = 0;
     this.timer = null;
     this.counter = 0;
   }
-  fetch(request) {
+  async alarm() {
+    await this.bank?.alarm();
+  }
+  async fetch(request) {
+    const bank = this.bank;
+    if (bank && new URL(request.url).pathname === "/health") {
+      if (!this.health || Date.now() > this.health.until) {
+        let status = "ready";
+        try {
+          await bank.ready();
+        } catch (e) {
+          status = [
+            "Escrow reserve below minimum",
+            "Solana RPC unavailable",
+            "Solana request failed",
+            "Vault not configured",
+            "Settlement review pending",
+          ].includes(e.message)
+            ? e.message
+            : "Unavailable";
+        }
+        this.health = { until: Date.now() + 15000, status };
+      }
+      return Response.json(
+        {
+          game: "PvP",
+          mode: "mainnet",
+          escrow: bank.address,
+          status: this.health.status,
+        },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
     if (this.players.size >= 32)
       return new Response("Room full", { status: 429 });
     const site = request.headers.get("Origin");
@@ -79,16 +116,17 @@ export class CityRoom extends DurableObject {
       id: p.id,
       face: p.face,
       color: p.color,
-      free: true,
+      free: !bank,
+      escrow: bank?.address,
       clock: Date.now() / 1000,
     });
     const drop = () => {
       if (!this.players.delete(p)) return;
       this.arena.leave(p);
-      if (!this.players.size) {
+      if (!this.players.size && !bank) {
         clearInterval(this.timer);
         this.timer = null;
-        this.arena = createArena(send, undefined, undefined, 48);
+        this.arena = createArena(send, this.bank?.award, this.bank?.locks, 48);
       }
     };
     ws.addEventListener("close", drop);
@@ -111,11 +149,25 @@ export class CityRoom extends DurableObject {
       }
       if (!m || typeof m !== "object") return;
       const arena = this.arena;
+      if (p.pending) return;
+      if (bank && (p.room || p.ticket) && !["input", "leave"].includes(m.type))
+        return;
+      if (bank && m.type === "balance") {
+        send(p, { history: bank.history(p.identity) });
+        return;
+      }
       if (m.type === "logout") {
+        p.quote = null;
         p.identity = null;
         return;
       }
       if (m.type === "login") {
+        if (p.lastLogin > Date.now())
+          return send(p, { login: false, nonce: p.nonce });
+        p.lastLogin = Date.now() + 1500;
+        p.pending = true;
+        p.identity = null;
+        p.quote = null;
         let ok = false;
         const old = p.nonce;
         p.nonce = crypto.randomUUID();
@@ -143,6 +195,7 @@ export class CityRoom extends DurableObject {
         } catch (e) {
           console.error(e.name);
         }
+        p.pending = false;
         send(p, { login: ok, nonce: p.nonce });
         return;
       }
@@ -155,6 +208,51 @@ export class CityRoom extends DurableObject {
         if (m.type === "input") applyInput(p, m);
         return;
       }
+      if (bank && m.type !== "practice") {
+        if (!["offer", "pay"].includes(m.type)) return;
+        if (!p.identity)
+          return send(p, { error: "Sign in with your wallet first." });
+        if (p.ticket || arena.queue.includes(p)) return;
+        p.pending = true;
+        try {
+          if (m.type === "offer") {
+            if (p.cool > Date.now())
+              throw Error("Please wait before retrying.");
+            p.cool = Date.now() + 5000;
+            if (bank.locks.size >= 16) throw Error("City full.");
+            p.name =
+              String(m.name || "Scout")
+                .replace(/[^a-zA-Z0-9_-]/g, "")
+                .slice(0, 14) || "Scout";
+            p.quote = await bank.quote(p.identity);
+            send(p, { quoteId: p.quote.id, blockhash: p.quote.blockhash });
+          } else {
+            const q = p.quote;
+            p.quote = null;
+            if (!q || q.owner !== p.identity || bank.locks.size >= 16)
+              throw Error("Request a fresh entry.");
+            p.pub = p.identity;
+            p.ticket = await bank.accept(q, m.signature);
+            if (!this.players.has(p) || ws.readyState !== 1)
+              return arena.leave(p);
+            arena.enqueue(p);
+            send(p, { status: "Queued", entry: p.ticket.entry });
+          }
+        } catch (e) {
+          send(p, {
+            error:
+              /^(Insufficient SOL|Escrow reserve|Entry |City full|Please wait|Request a fresh|Settlement review|Solana RPC)/.test(
+                e.message,
+              )
+                ? e.message
+                : "Paid entry unavailable. Check wallet history.",
+          });
+        } finally {
+          p.pending = false;
+        }
+        return;
+      }
+      p.quote = null;
       if (arena.queue.includes(p) || !["join", "practice"].includes(m.type))
         return;
       p.name =
@@ -189,6 +287,11 @@ export class CityRoom extends DurableObject {
     if (!this.timer)
       this.timer = setInterval(() => {
         this.arena.advance();
+        if (bank && !this.players.size) {
+          clearInterval(this.timer);
+          this.timer = null;
+          return;
+        }
         const now = Date.now();
         if (now - this.last >= 1000) {
           this.last = now;
@@ -196,6 +299,7 @@ export class CityRoom extends DurableObject {
             player.tokens = 100;
             if (!player.room)
               send(player, {
+                history: bank?.history(player.identity),
                 queue: this.arena.queue.map((q) => q.name),
                 active: this.arena.live?.players.length || 0,
                 limit: 16,

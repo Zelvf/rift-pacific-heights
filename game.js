@@ -161,7 +161,9 @@ import {
   signOut,
   walletPanel,
   refreshBalance,
+  approveEntry,
 } from "./wallet.js";
+const vault = document.documentElement.dataset.escrow;
 const free = document.documentElement.dataset.free === "1";
 const roomCode = /^#[a-zA-Z0-9-]{5,40}$/.test(location.hash)
   ? location.hash.slice(1).toLowerCase()
@@ -174,7 +176,7 @@ if (free) {
 const ws = new WebSocket(
   (location.protocol === "https:" ? "wss://" : "ws://") +
     location.host +
-    (free ? "/play/" + roomCode : ""),
+    (vault ? "/play/mainnet" : free ? "/play/" + roomCode : ""),
 );
 const send = (type, data = {}) => {
   if (ws.readyState === 1) ws.send(JSON.stringify({ type, ...data }));
@@ -227,9 +229,9 @@ $("view").onclick = () => {
   send("view", { on: true });
 };
 const notice = (t) => txt("notice", t),
-  refresh = () => (free ? refreshBalance() : send("balance"));
+  refresh = () => (free || vault ? refreshBalance() : send("balance"));
 function buttons() {
-  $("enter").disabled = paying || !id || playing;
+  $("enter").disabled = paying || !id || playing || (unavailable && !queued);
   $("practice").disabled = paying || queued || !id;
   txt(
     "enter",
@@ -241,7 +243,11 @@ function buttons() {
         ? "Confirming entry…"
         : free
           ? "Join match · Free"
-          : "Enter lobby  /  0.1 SOL  ›",
+          : unavailable
+            ? "Paid entry paused"
+            : vault
+              ? "Pay 0.1 SOL · Mainnet"
+              : "Enter lobby  /  0.1 SOL  ›",
   );
 }
 $("name").value =
@@ -252,6 +258,25 @@ function prepare() {
   return { name: $("name").value };
 }
 $("practice").onclick = () => send("practice", prepare());
+let unavailable = !!vault;
+async function checkPaid() {
+  if (!vault) return;
+  try {
+    const response = await fetch("/health", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(12000),
+    });
+    const info = await response.json();
+    unavailable = info.escrow !== vault || info.status !== "ready";
+  } catch {
+    unavailable = true;
+  }
+  buttons();
+}
+if (vault)
+  setInterval(() => {
+    if (!paying && !queued && !playing) checkPaid();
+  }, 30000);
 let nonce,
   joining = false,
   choice;
@@ -385,6 +410,16 @@ async function play() {
       }
       return send("join", player);
     }
+    if (vault) {
+      if (unavailable) return;
+      if (!current()?.provider && !(await chooseAccount())) return;
+      pub = current().address;
+      paying = true;
+      buttons();
+      notice("Checking mainnet entry…");
+      send("offer", player);
+      return;
+    }
     if (!local) {
       if (!current() && !(await chooseAccount())) return;
       if (current().provider) {
@@ -506,7 +541,18 @@ ws.onmessage = async (e) => {
     );
   }
   if (m.id) {
+    if (vault && m.escrow !== vault) {
+      ws.close();
+      return;
+    }
     id = m.id;
+    if (vault) {
+      $("invite").hidden = false;
+      notice("Real SOL · External wallet approval required");
+      checkPaid();
+      buttons();
+      return;
+    }
     avatar(m);
     local = m.local;
     if (!local) {
@@ -545,7 +591,7 @@ ws.onmessage = async (e) => {
     notice("0.00001 SOL total fees • Test funds only");
     buttons();
   }
-  if (m.balance !== undefined) {
+  if (!vault && m.balance !== undefined) {
     balance = m.balance;
     txt("walletLabel", (balance / 1e9).toFixed(5) + " SOL  /  Wallet ↗");
   }
@@ -554,9 +600,13 @@ ws.onmessage = async (e) => {
     h.replaceChildren();
     for (let r of m.history) {
       let l = document.createElement("a"),
-        mine = r.to === pub;
+        mine = r.to === (vault ? current()?.address : pub);
       l.textContent =
-        (mine ? r.reason + " +0.1" : r.owner === pub ? "Entry −0.1" : "") +
+        (mine
+          ? r.reason + " +0.1"
+          : r.owner === (vault ? current()?.address : pub)
+            ? "Entry −0.1"
+            : "") +
         " · " +
         r.state;
       if (!local) {
@@ -565,7 +615,7 @@ ws.onmessage = async (e) => {
         l.href =
           "https://explorer.solana.com/tx/" +
           ((mine && r.payout) || r.entry) +
-          "?cluster=devnet";
+          (vault ? "" : "?cluster=devnet");
       }
       h.append(l, document.createElement("br"));
     }
@@ -588,7 +638,18 @@ ws.onmessage = async (e) => {
           : "Waiting room · First opponent starts the fight",
       );
   }
-  if (m.message && paying) {
+  if (vault && m.quoteId && paying) {
+    try {
+      const signature = await approveEntry(m);
+      send("pay", { signature });
+      notice("Waiting for Solana finalization…");
+    } catch (e) {
+      paying = false;
+      buttons();
+      messageError(e);
+    }
+  }
+  if (!vault && m.message && paying) {
     if (!local && (!current() || current().address !== pub)) {
       paying = false;
       buttons();

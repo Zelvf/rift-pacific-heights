@@ -3,8 +3,15 @@ import nacl from "tweetnacl";
 import bs58 from "bs58";
 import { PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 const $ = (id) => document.getElementById(id);
-const genesis = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
-const endpoint = "https://api.devnet.solana.com";
+import { MAINNET, payment, wire, encode } from "./stake.mjs";
+const vault = document.documentElement.dataset.escrow;
+const network = vault ? "mainnet" : "devnet";
+const genesis = vault
+  ? MAINNET
+  : "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+const endpoint = vault
+  ? "https://api.mainnet-beta.solana.com"
+  : "https://api.devnet.solana.com";
 const format = (n) =>
   (Number(n) / 1e9).toFixed(9).replace(/0+$/, "").replace(/\.$/, "");
 let active,
@@ -20,17 +27,17 @@ async function rpc(method, params = []) {
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     signal: AbortSignal.timeout(12500),
   });
-  if (!r.ok) throw Error("Devnet unavailable. Retry later.");
+  if (!r.ok) throw Error("Solana unavailable. Retry later.");
   const body = await r.json();
   if (body.error)
     throw Error(
-      body.error.message?.slice(0, 120) || "Devnet rejected request.",
+      body.error.message?.slice(0, 120) || "Solana rejected request.",
     );
   return body.result;
 }
 async function check() {
   if (!checked && (await rpc("getGenesisHash")) !== genesis)
-    throw Error("Wrong chain. Devnet only.");
+    throw Error("Wrong network.");
   checked = true;
 }
 function store(op, record) {
@@ -126,6 +133,7 @@ async function firstUse(replace = false) {
   }
 }
 export async function ensure(replace = false) {
+  if (vault) throw Error("Use an external wallet for mainnet");
   if (active && !replace) return active;
   if (!loading)
     loading = firstUse(replace).finally(() => {
@@ -142,6 +150,7 @@ export async function ensure(replace = false) {
   return active;
 }
 export async function restore(explicit = false) {
+  if (vault) return null;
   if (!explicit && localStorage.pvpLoggedOut) return null;
   await connect();
   active = await store("get");
@@ -155,15 +164,17 @@ export async function restore(explicit = false) {
 export async function refreshBalance() {
   if (!active) return;
   const account = active;
-  if ($("walletLabel").textContent.includes("Sign in")) $("walletLabel").textContent = "Wallet · Devnet";
+  if ($("walletLabel").textContent.includes("Sign in"))
+    $("walletLabel").textContent = "Wallet · " + network;
   try {
     await check();
     const n = (
       await rpc("getBalance", [account.address, { commitment: "confirmed" }])
     ).value;
     if (account !== active) return;
-    $("funds").textContent = format(n) + " devnet SOL";
-    $("walletLabel").textContent = format(n) + " SOL · DEV";
+    $("funds").textContent = format(n) + " " + network + " SOL";
+    $("walletLabel").textContent =
+      format(n) + (vault ? " SOL · MAIN" : " SOL · DEV");
   } catch {
     if (account === active)
       $("funds").textContent = "Balance unavailable. Retry refresh.";
@@ -239,7 +250,7 @@ $("transfer").onsubmit = async (e) => {
     if (!Number.isSafeInteger(fee) || fee < 0)
       throw Error("Fee unavailable, please retry.");
     if (BigInt(bal.value) < lamports + BigInt(fee))
-      throw Error("Not enough devnet SOL to cover amount and fee.");
+      throw Error("Not enough SOL to cover amount and fee.");
     pending = { bytes, tx, from, until: Date.now() + 40000 };
     $("reviewText").textContent =
       "Recipient " +
@@ -250,7 +261,9 @@ $("transfer").onsubmit = async (e) => {
       format(fee) +
       " SOL\nTotal " +
       format(lamports + BigInt(fee)) +
-      " devnet SOL";
+      " " +
+      network +
+      " SOL";
     $("transfer").hidden = true;
     $("reviewBox").hidden = false;
     message("Check the full address. Confirmed transfers cannot be undone.");
@@ -276,9 +289,11 @@ $("confirmTransfer").onclick = async () => {
     const raw = await tx.serialize();
     sig = bs58.encode(signature);
     $("receipt").href =
-      "https://explorer.solana.com/tx/" + sig + "?cluster=devnet";
+      "https://explorer.solana.com/tx/" +
+      sig +
+      (vault ? "" : "?cluster=devnet");
     $("receipt").hidden = false;
-    message("Sending on devnet…");
+    message("Sending on " + network + "…");
     const sent = await rpc("sendTransaction", [
       btoa(String.fromCharCode(...raw)),
       { encoding: "base64", preflightCommitment: "confirmed", maxRetries: 3 },
@@ -292,7 +307,7 @@ $("confirmTransfer").onclick = async () => {
         return;
       }
       if (["confirmed", "finalized"].includes(status?.confirmationStatus)) {
-        message("Transfer confirmed on devnet.");
+        message("Transfer confirmed on " + network + ".");
         $("transfer").reset();
         return;
       }
@@ -378,4 +393,23 @@ export function signOut() {
   $("funds").textContent = "";
   message("");
   $("walletLabel").textContent = "Wallet · Sign in";
+}
+
+export async function approveEntry({ quoteId, blockhash }) {
+  if (!vault || !active?.provider) throw Error("External wallet required.");
+  const bytes = payment(active.address, vault, blockhash, quoteId, true);
+  const tx = Transaction.from(
+    wire(bytes, new Uint8Array(64), new Uint8Array(64)),
+  );
+  if (encode(tx.serializeMessage()) !== encode(bytes))
+    throw Error("Wallet message mismatch.");
+  if (
+    !confirm(
+      "Solana mainnet · Real funds\nPay 0.1 SOL for one life + 0.000015 SOL in fees.\nTotal 0.100015 SOL. If eliminated you lose the stake. Leaving alive refunds 0.1 SOL.\nOperator-controlled escrow\n" +
+        vault +
+        "\nContinue to wallet approval?",
+    )
+  )
+    throw Error("Entry cancelled.");
+  return encode(await signTransfer(tx, bytes));
 }

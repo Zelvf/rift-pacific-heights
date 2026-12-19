@@ -1,6 +1,6 @@
 # PvP • Player vs Player • Pacific Heights
 
-Desktop WebGL first-person multiplayer shooter. This build uses Solana devnet and has no mainnet switch. It runs a single 96 m by 96 m arena with a shared matchmaking queue and separate practice matches.
+Desktop WebGL first-person multiplayer shooter. The default Node server uses devnet. Free play and real-money matches use separate Cloudflare deployments. It runs a single 96 m by 96 m arena with a shared matchmaking queue and separate practice matches.
 
 The original neighborhood takes inspiration from San Francisco. It uses generated facade and face textures on custom 3D geometry. The streets slope toward the bay. Buildings are exterior-only, vehicles are stationary cover, and the bridge and skyline are scenery. The server assigns a random face and uniform from ten of each. Active appearances stay unique for the first ten players.
 
@@ -13,6 +13,18 @@ Install Node.js 24, run `npm ci`, then use `npm run cloud:dev` for local play. T
 Share the full URL including its room fragment with friends. Anyone with the link can join. Choose **Join match · Free**. The first entrant waits for a second player. Up to 16 can play at once. This deployment has no paid entry or SOL rewards. The live leaderboard resets when the city empties. Shoot crates, lamps or wandering chickens for environmental effects. Only player eliminations count toward kills. Adjust camera shake in Audio & controls.
 
 The wallet icon stays at the top left outside matches. Use a dedicated devnet account. Approve a signed message in Phantom or Solflare, or create a browser wallet. Joining without an account can create one. Save the private key privately on the one-time backup screen. Clearing site data or replacing the browser wallet removes local access. To use that address elsewhere, first import your backup in a trusted wallet app and select the same account when signing in. Never enter a private key on the game site. Review transfers and fees before confirming. Leave the waiting room before sending or switching accounts.
+
+## Separate mainnet deployment
+
+The mainnet Worker is an unaudited, operator-controlled hot wallet implementation. Anyone who controls its secret or can change Worker code can spend the escrow. There is no on-chain enforcement of game outcomes. Do not use the example address or someone else's deployment to hold funds. Treat security review, anti-cheat testing, legal review for the intended jurisdictions and a reliable production RPC as launch work.
+
+Use a separate Worker name and a fresh ESCROW_ADDRESS in wrangler.mainnet.jsonc. Use a dedicated Cloudflare account or restrict deployment access. Build with `npm run mainnet:build` and deploy with `npm run mainnet:deploy`. Configure SOLANA_RPC (HTTPS mainnet URL) and ESCROW_KEY (base58 Solana keypair) as Worker secrets using Wrangler with `-c wrangler.mainnet.jsonc`. Never commit keys, put them in browser assets, pass them as command-line arguments, or use a devnet backup. Keep the same namespace, signer and database for unsettled tickets.
+
+Mainnet uses a single public city. Players use Phantom or Solflare to sign in and separately approve each life. Entry transfers 100,005,000 lamports to the operator. A two-signature fee of 10,000 lamports brings the expected cost to 0.100015 SOL. The extra 5,000 lamports cover the outgoing fee. A kill, survivor exit or queue cancellation settles exactly 0.1 SOL. Network fees are non-refundable. Send funds only through the in-game approval flow. Direct transfers never create tickets.
+
+The /health endpoint checks signer, chain and reserve. Entry opens automatically when checks pass, including 0.002 SOL above existing obligations. Any deposit can satisfy this threshold. Never infer readiness for public launch from the health check alone. A fee change, unavailable RPC, underfunding or a settlement needing review can pause entry. Use a dedicated RPC with transaction history. A Durable Object stores signed transactions before broadcast and rebroadcasts the same bytes. Finalized deposits enter the queue. Interrupted entries and surviving players are refunded after recovery. Inspect the stakes table for review records and reconcile the original signatures against finalized chain history before any manual action. Never retry an ambiguous settlement with a new signature.
+
+The integration suite `npm run test:stake` expects only an isolated local validator on port 18899 and local Wrangler on 8791. Use throwaway keys and local-only .dev.vars overrides for ESCROW_ADDRESS, ESCROW_KEY, SOLANA_RPC (http://127.0.0.1:18899) and VALIDATOR_GENESIS. Fund only the disposable local signer with test tokens before testing.
 
 ## Node server quick start
 

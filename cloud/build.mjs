@@ -1,10 +1,11 @@
 import { build } from "esbuild";
 import fs from "node:fs/promises";
 import sharp from "sharp";
-const dir = "dist";
+const paid = process.argv.includes("--paid");
+const dir = paid ? "dist-paid" : "dist";
 await fs.mkdir(dir, { recursive: true });
 const names = ["campaigns", "face", "face1", "face2", "face3", "block"];
-const html = (await fs.readFile("public/index.html", "utf8"))
+let html = (await fs.readFile("public/index.html", "utf8"))
   .replace('<html lang="en">', '<html lang="en" data-free="1">')
   .replace(
     /<p id="rules">[\s\S]*?<\/p>/,
@@ -19,13 +20,36 @@ const html = (await fs.readFile("public/index.html", "utf8"))
   .replace("SOLANA DEVNET", "FREE PLAY")
   .replace(/5 SOL\s*<small>DEVNET<\/small>/, "SOON")
   .replaceAll("campaigns.png", "campaigns.webp");
+if (paid) {
+  const vault = JSON.parse(await fs.readFile("wrangler.mainnet.jsonc", "utf8"))
+    .vars.ESCROW_ADDRESS;
+  html = html
+    .replace('data-free="1"', 'data-escrow="' + vault + '"')
+    .replace(
+      /<p id="rules">[\s\S]*?<\/p>/,
+      '<p id="rules">Mainnet · Lose your stake on death. Each kill pays 0.1 SOL. Leave alive for a 0.1 SOL refund. Fees of 0.000015 SOL apply per entry. Operator holds funds.</p>',
+    )
+    .replace("Join match · Free", "Pay 0.1 SOL · Mainnet")
+    .replace("FREE PLAY", "SOLANA MAINNET")
+    .replace(
+      "Use a dedicated devnet wallet.",
+      "Mainnet uses real SOL. Always verify the amount and recipient.",
+    )
+    .replace("Devnet only · Never send real funds", "Mainnet · Real funds")
+    .replace(/<dialog id="backup">[\s\S]*?<\/dialog>/, "")
+    .replace(/<a href="https:\/\/faucet.solana.com\/"[^>]*>.*?<\/a>/, "")
+    .replace('id="createAccount"', 'hidden id="createAccount"')
+    .replace('id="resumeWallet"', 'hidden id="resumeWallet"')
+    .replaceAll("Devnet only", "Mainnet")
+    .replaceAll("devnet SOL", "mainnet SOL");
+}
 await fs.writeFile(dir + "/index.html", html);
 await fs.writeFile(
   dir + "/_headers",
   `/*
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
-  Content-Security-Policy: default-src 'self'; connect-src 'self' wss: https://api.devnet.solana.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'
+  Content-Security-Policy: default-src 'self'; connect-src 'self' wss: ${paid ? "https://api.mainnet-beta.solana.com" : "https://api.devnet.solana.com"}; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'
   Permissions-Policy: microphone=(), camera=(), geolocation=()
 `,
 );

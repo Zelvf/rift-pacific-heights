@@ -16,3 +16,4 @@ public/game.js
 dist/
 .wrangler/
 .dev.vars*
+dist-paid/

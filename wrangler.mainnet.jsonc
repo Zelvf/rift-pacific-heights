@@ -1,0 +1,11 @@
+{
+ "name":"pvp-mainnet",
+ "main":"cloud/worker.mjs",
+ "compatibility_date":"2026-05-01",
+ "workers_dev":true,
+ "preview_urls":false,
+ "vars":{"PAID":"1","ESCROW_ADDRESS":"2q7D2PgAbyzm7hi5JzV1kHvbL7UCZScq31qryNHUobYd"},
+ "assets":{"directory":"./dist-paid","binding":"ASSETS","run_worker_first":["/play/*","/health"]},
+ "durable_objects":{"bindings":[{"name":"ROOMS","class_name":"CityRoom"}]},
+ "migrations":[{"tag":"v1","new_sqlite_classes":["CityRoom"]}]
+}
