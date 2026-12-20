@@ -1,3 +1,4 @@
+import { Rankings } from "./rankings.mjs";
 import { Bank } from "./bank.mjs";
 import { verifyLogin } from "./auth.mjs";
 import { DurableObject } from "cloudflare:workers";
@@ -57,8 +58,17 @@ export class CityRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.players = new Set();
-    if (env.PAID) this.bank = new Bank(ctx, env);
-    this.arena = createArena(send, this.bank?.award, this.bank?.locks, 48);
+    if (env.PAID) {
+      this.bank = new Bank(ctx, env);
+      this.rankings = new Rankings(ctx.storage.sql);
+    }
+    const settle = this.bank
+      ? (ticket, to, reason) => {
+          this.bank.award(ticket, to, reason);
+          if (reason === "Elimination") this.rankings.invalidate();
+        }
+      : undefined;
+    this.arena = createArena(send, settle, this.bank?.locks, 48);
     this.last = 0;
     this.timer = null;
     this.counter = 0;
@@ -278,10 +288,12 @@ export class CityRoom extends DurableObject {
               undefined,
               true,
               m.version === 0 ? 0 : "legacy",
+              m.fixedBudget === true,
             );
             send(p, {
               quoteId: p.quote.id,
               version: p.quote.version,
+              fixedBudget: p.quote.fixedBudget,
               blockhash: p.quote.blockhash,
               lamports: p.quote.balance,
               until: p.quote.until,
@@ -301,6 +313,11 @@ export class CityRoom extends DurableObject {
             if (!this.players.has(p) || ws.readyState !== 1)
               return arena.leave(p);
             arena.enqueue(p);
+            try {
+              this.rankings.recordName(p.pub, p.name);
+            } catch {
+              console.warn("Callsign update unavailable");
+            }
             send(p, { status: "Queued", entry: p.ticket.entry });
           }
         } catch (e) {
@@ -362,7 +379,22 @@ export class CityRoom extends DurableObject {
           this.last = now;
           for (const player of this.players) {
             player.tokens = 100;
-            if (!player.room)
+            if (!player.room) {
+              if (
+                this.rankings &&
+                (player.rankRevision !== this.rankings.revision ||
+                  player.rankIdentity !== player.identity)
+              ) {
+                try {
+                  send(player, {
+                    standings: this.rankings.snapshot(player.identity),
+                  });
+                  player.rankRevision = this.rankings.revision;
+                  player.rankIdentity = player.identity;
+                } catch {
+                  console.warn("Leaderboard temporarily unavailable");
+                }
+              }
               send(player, {
                 history:
                   bank &&
@@ -377,6 +409,7 @@ export class CityRoom extends DurableObject {
                 active: this.arena.live?.players.length || 0,
                 limit: 16,
               });
+            }
           }
         }
       }, 1000 / 30);

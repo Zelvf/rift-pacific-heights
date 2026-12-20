@@ -1,5 +1,8 @@
 import bs58 from "bs58";
 export const MAINNET = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+const budgetProgram = bs58.decode(
+  "ComputeBudget111111111111111111111111111111",
+);
 export const STAKE = 100000000;
 export const RESERVE = 5000;
 const memo = bs58.decode("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
@@ -12,7 +15,15 @@ function key(s) {
 }
 // Payment message with a single transfer and a unique public memo.
 // Entry requires both payer and vault signatures so a discarded quote cannot land.
-export function payment(from, to, blockhash, id, entry, version = "legacy") {
+export function payment(
+  from,
+  to,
+  blockhash,
+  id,
+  entry,
+  version = "legacy",
+  fixedBudget = false,
+) {
   if (!/^[0-9a-f-]{36}$/.test(id) || from === to)
     throw Error("Invalid payment");
   const data = new Uint8Array(8);
@@ -24,17 +35,23 @@ export function payment(from, to, blockhash, id, entry, version = "legacy") {
   const note = new TextEncoder().encode(
     (entry ? "PvP entry " : "PvP settlement ") + id,
   );
+  // Pin a 100,000 CU limit and zero priority fee before either party signs.
+  const budget = fixedBudget
+    ? [4, 0, 5, 2, 160, 134, 1, 0, 4, 0, 9, 3, 0, 0, 0, 0, 0, 0, 0, 0]
+    : [];
   const legacy = Uint8Array.of(
     entry ? 2 : 1,
     0,
-    2,
-    4,
+    fixedBudget ? 3 : 2,
+    fixedBudget ? 5 : 4,
     ...key(from),
     ...key(to),
     ...new Uint8Array(32),
     ...memo,
+    ...(fixedBudget ? budgetProgram : []),
     ...key(blockhash),
-    2,
+    fixedBudget ? 4 : 2,
+    ...budget,
     2,
     2,
     0,

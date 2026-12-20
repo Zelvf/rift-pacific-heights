@@ -47,13 +47,16 @@ if (paid) {
     .replace("FREE PLAY", "SOLANA")
     .replace(
       "Use a dedicated devnet wallet.",
-      "Check the amount and recipient before approving a transfer.",
+      "Or create a wallet on this device. Sign-in is free.",
     )
     .replace("Devnet only · Never send real funds", "Solana wallet")
-    .replace(/<dialog id="backup">[\s\S]*?<\/dialog>/, "")
     .replace(/<a href="https:\/\/faucet.solana.com\/"[^>]*>.*?<\/a>/, "")
-    .replace('id="createAccount"', 'hidden id="createAccount"')
-    .replace('id="resumeWallet"', 'hidden id="resumeWallet"')
+    .replace(
+      "Never send it to anyone or use this wallet for real funds.",
+      "Anyone with the key can spend your SOL. Never share it. This site and anyone using this browser profile can authorize payments. Keep only small amounts here.",
+    )
+    .replace(" or replacing this account", "")
+    .replace(" and understand this replaces the browser wallet", " privately")
     .replaceAll("Devnet only", "Solana")
     .replaceAll("devnet SOL", "SOL");
 }

@@ -1,3 +1,4 @@
+import "./icons.js";
 import * as T from "three";
 import nacl from "tweetnacl";
 import bs58 from "bs58";
@@ -7,7 +8,8 @@ import { reset, identify, status as updateHUD } from "./hud.js";
 import { operator, uniforms } from "./operator.js";
 import { elevation } from "./map.mjs";
 const $ = (id) => document.getElementById(id),
-  txt = (id, t) => ($(id).textContent = t);
+  txt = (id, t) =>
+    (($(id).querySelector(".btnLabel") || $(id)).textContent = t);
 function missions(open) {
   $("campaigns").classList.toggle("open", open);
   $("showMissions").setAttribute("aria-expanded", String(open));
@@ -156,6 +158,7 @@ function leaders(state) {
 import {
   current,
   ensure,
+  listSaved,
   restore,
   signIn,
   signOut,
@@ -166,6 +169,48 @@ import {
 } from "./wallet.js";
 const vault = document.documentElement.dataset.escrow;
 const free = document.documentElement.dataset.free === "1";
+if (vault) $("career").hidden = false;
+$("seeRankings").onclick = () => {
+  $("careerDialog").showModal();
+  $("rankingRows").scrollTop = 0;
+};
+$("closeRankings").onclick = () => $("careerDialog").close();
+function showRankings({ top, me, myIndex }) {
+  const span = (t) => {
+    const node = document.createElement("span");
+    node.textContent = t;
+    return node;
+  };
+  for (const [list, count] of [
+    ["topThree", 3],
+    ["rankingRows", 50],
+  ]) {
+    const rows = top.slice(0, count).map(({ rank, name, kills }, index) => {
+      const row = document.createElement("div");
+      row.className = "rankGrid" + (index === myIndex ? " mine" : "");
+      row.append(
+        span(String(rank).padStart(2, "0")),
+        span(name + (index === myIndex ? " · YOU" : "")),
+        span(kills.toLocaleString()),
+      );
+      return row;
+    });
+    if (!rows.length) {
+      const empty = document.createElement("p");
+      empty.textContent = "No kills yet. Take the first spot.";
+      rows.push(empty);
+    }
+    $(list).replaceChildren(...rows);
+  }
+  for (const key of ["quickRank", "personalRank"]) {
+    $(key).hidden = !me;
+    if (me)
+      $(key).replaceChildren(
+        span(me.rank ? "Your rank  #" + me.rank : "Unranked"),
+        span(me.kills + " " + (me.kills === 1 ? "kill" : "kills")),
+      );
+  }
+}
 const roomCode = /^#[a-zA-Z0-9-]{5,40}$/.test(location.hash)
   ? location.hash.slice(1).toLowerCase()
   : "public";
@@ -322,14 +367,29 @@ function chooseAccount() {
       };
       $("accountStatus").textContent = "";
       $("accounts").showModal();
+      listSaved().catch(() => {});
     });
   return choice;
 }
 $("dismissAccount").onclick = () => $("accounts").close();
+let selecting = false;
 async function select(fn) {
+  if (selecting) return;
+  selecting = true;
+  const dialog = choice;
+  const auth = async (type, data) => {
+    if (choice !== dialog || !$("accounts").open)
+      throw Error("Sign-in cancelled.");
+    const response = await requestAuth(type, data);
+    if (choice !== dialog || !$("accounts").open) {
+      send("logout");
+      throw Error("Sign-in cancelled.");
+    }
+    return response;
+  };
   try {
     $("accountStatus").textContent = "Waiting for approval…";
-    const result = await fn();
+    const result = await fn(auth);
     if (!result) {
       $("accountStatus").textContent = "No account opened.";
       return;
@@ -337,20 +397,23 @@ async function select(fn) {
     $("accounts").close();
   } catch (e) {
     $("accountStatus").textContent = e.message;
+    if (vault) listSaved().catch(() => {});
+  } finally {
+    selecting = false;
   }
 }
 $("resumeWallet").onclick = () =>
-  select(async () => {
+  select(async (auth) => {
     const record =
-      (await restore(true)) ||
-      (!free && localStorage.riftDev ? await ensure() : null);
+      (await restore(true, auth)) ||
+      (!vault && !free && localStorage.riftDev ? await ensure() : null);
     if (!record)
       throw Error(
         "No PvP browser wallet here. Sign in with your wallet app or create an account.",
       );
     return record;
   });
-$("createAccount").onclick = () => select(() => ensure(true));
+$("createAccount").onclick = () => select((auth) => ensure(true, auth));
 let authRequest = 0,
   authReply,
   signing = false;
@@ -490,12 +553,12 @@ async function play() {
     }
     if (vault) {
       if (unavailable) return;
-      if (!current()?.provider && !(await chooseAccount())) return;
+      if (!current() && !(await chooseAccount())) return;
       pub = current().address;
       paying = true;
       buttons();
       notice("Checking entry…");
-      send("offer", { ...player, version: 0 });
+      send("offer", { ...player, version: 0, fixedBudget: true });
       return;
     }
     if (!local) {
@@ -642,7 +705,7 @@ ws.onmessage = async (e) => {
     id = m.id;
     if (vault) {
       $("invite").hidden = false;
-      notice("Real SOL · External wallet approval required");
+      notice("Sign in or create a wallet to play");
       checkPaid();
       buttons();
       return;
@@ -689,6 +752,7 @@ ws.onmessage = async (e) => {
     balance = m.balance;
     txt("walletLabel", (balance / 1e9).toFixed(5) + " SOL  /  Wallet ↗");
   }
+  if (m.standings) showRankings(m.standings);
   if (m.history) {
     let h = $("history");
     h.replaceChildren();
@@ -796,6 +860,7 @@ ws.onmessage = async (e) => {
     setTimeout(refresh, 3500);
   }
   if (m.start) {
+    if ($("careerDialog").open) $("careerDialog").close();
     playing = true;
     broken = previousShot = combo = fallen = 0;
     board = "";

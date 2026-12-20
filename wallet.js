@@ -1,7 +1,12 @@
-// Browser-only disposable devnet signer. No RPC or game server receives the private key.
+// Browser-only signer. No RPC or game server receives the private key.
 import nacl from "tweetnacl";
 import bs58 from "bs58";
-import { PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
+import {
+  ComputeBudgetProgram,
+  PublicKey,
+  SystemProgram,
+  Transaction,
+} from "@solana/web3.js";
 const $ = (id) => document.getElementById(id);
 import { signExact } from "./wallet-signature.mjs";
 import { MAINNET, payment, encode } from "./stake.mjs";
@@ -42,15 +47,23 @@ async function check() {
   checked = true;
 }
 function store(op, record) {
+  const key = vault
+    ? "live:" + (record?.address || $("savedList").value)
+    : "devnet";
   return new Promise((resolve, reject) => {
-    const tx = db.transaction("keys", op === "get" ? "readonly" : "readwrite");
+    const tx = db.transaction(
+      "keys",
+      ["get", "list"].includes(op) ? "readonly" : "readwrite",
+    );
     const s = tx.objectStore("keys");
     const req =
-      op === "get"
-        ? s.get("devnet")
-        : op === "put"
-          ? s.put(record, "devnet")
-          : s.add(record, "devnet");
+      op === "list"
+        ? s.getAllKeys()
+        : op === "get"
+          ? s.get(key)
+          : op === "put"
+            ? s.put(record, key)
+            : s.add(record, key);
     tx.oncomplete = () => resolve(req.result);
     tx.onabort = () =>
       reject(Error("Wallet storage unavailable. Reload and try again."));
@@ -66,11 +79,24 @@ async function connect() {
       reject(Error("Allow browser storage to create a game wallet."));
   });
 }
+export async function listSaved() {
+  if (!vault) return;
+  const list = $("savedList");
+  list.hidden = true;
+  list.replaceChildren();
+  await connect();
+  for (const key of await store("list")) {
+    if (typeof key !== "string" || !key.startsWith("live:")) continue;
+    const addr = key.slice(5);
+    list.add(new Option(addr, addr));
+  }
+  list.hidden = list.length === 0;
+}
 async function firstUse(replace = false) {
   await connect();
   let found = await store("get");
   if (found && !replace) return found;
-  const old = replace ? null : localStorage.getItem("riftDev");
+  const old = vault || replace ? null : localStorage.getItem("riftDev");
   const pair = old
     ? nacl.sign.keyPair.fromSeed(bs58.decode(old))
     : nacl.sign.keyPair();
@@ -107,6 +133,16 @@ async function firstUse(replace = false) {
   try {
     const ok = await new Promise((resolve) => {
       $("oneTime").textContent = bs58.encode(priv);
+      $("copyStatus").textContent = "Clipboard history may retain a copy.";
+      $("copyKey").onclick = async () => {
+        try {
+          await navigator.clipboard.writeText($("oneTime").textContent);
+          $("copyStatus").textContent =
+            "Copied. Save it privately, then clear your clipboard history.";
+        } catch {
+          $("copyStatus").textContent = "Select the key and copy it manually.";
+        }
+      };
       $("saved").checked = false;
       $("acceptKey").disabled = true;
       $("saved").onchange = () =>
@@ -125,42 +161,52 @@ async function firstUse(replace = false) {
       modal.showModal();
     });
     if (!ok) return null;
-    await store(replace ? "put" : "add", record);
+    await store(!vault && replace ? "put" : "add", record);
     if (old) localStorage.removeItem("riftDev");
     return record;
   } finally {
     priv.fill(0);
+    $("copyKey").onclick = null;
     $("oneTime").textContent = "";
   }
 }
-export async function ensure(replace = false) {
-  if (vault) throw Error("Use Phantom or Solflare");
+function loginMessage(address, challenge) {
+  const text =
+    location.origin +
+    " requests a PvP sign-in.\nWallet: " +
+    address +
+    "\nThis does not authorize a transaction.\nNonce: " +
+    challenge;
+  return new TextEncoder().encode(text);
+}
+async function activate(record, auth) {
+  if (!record) return null;
+  if (vault) {
+    const { address, signer } = record;
+    const bytes = loginMessage(address, await auth("challenge"));
+    const signature = bs58.encode(
+      new Uint8Array(await crypto.subtle.sign("Ed25519", signer, bytes)),
+    );
+    await auth("login", { address, signature });
+  }
+  active = record;
+  localStorage.removeItem("pvpLoggedOut");
+  $("address").textContent = active.address;
+  refreshBalance();
+  return active;
+}
+export async function ensure(replace = false, auth) {
   if (active && !replace) return active;
   if (!loading)
     loading = firstUse(replace).finally(() => {
       loading = null;
     });
-  const next = await loading;
-  if (!next) return null;
-  active = next;
-  if (active) {
-    localStorage.removeItem("pvpLoggedOut");
-    $("address").textContent = active.address;
-    refreshBalance();
-  }
-  return active;
+  return activate(await loading, auth);
 }
-export async function restore(explicit = false) {
-  if (vault) return null;
-  if (!explicit && localStorage.pvpLoggedOut) return null;
+export async function restore(explicit = false, auth) {
+  if (!explicit && (vault || localStorage.pvpLoggedOut)) return null;
   await connect();
-  active = await store("get");
-  if (active) {
-    localStorage.removeItem("pvpLoggedOut");
-    $("address").textContent = active.address;
-    refreshBalance();
-  }
-  return active;
+  return activate(await store("get"), auth);
 }
 let readBalance;
 export function setBalanceReader(reader) {
@@ -235,6 +281,12 @@ $("copyAddress").onclick = async () => {
   }
 };
 $("refreshFunds").onclick = refreshBalance;
+$("refreshFunds").onkeydown = (e) => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    refreshBalance();
+  }
+};
 $("closeWallet").onclick = () => $("panel").close();
 $("cancelTransfer").onclick = () => {
   pending = null;
@@ -274,6 +326,8 @@ $("transfer").onsubmit = async (e) => {
       feePayer: from,
       recentBlockhash: latest.value.blockhash,
     }).add(
+      ComputeBudgetProgram.setComputeUnitLimit({ units: 100000 }),
+      ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 0 }),
       SystemProgram.transfer({
         fromPubkey: from,
         toPubkey: to,
@@ -403,13 +457,7 @@ export async function signIn(type, getChallenge, verifyProof) {
       "This is the escrow wallet. Switch to a separate player wallet and try again.",
     );
   const challenge = await getChallenge();
-  const text =
-    location.origin +
-    " requests a PvP sign-in.\nWallet: " +
-    address +
-    "\nThis does not authorize a transaction.\nNonce: " +
-    challenge;
-  const bytes = new TextEncoder().encode(text);
+  const bytes = loginMessage(address, challenge);
   const response = await provider.signMessage(bytes, "utf8");
   if (provider.publicKey?.toString() !== address)
     throw Error("Wallet changed during sign-in");
@@ -444,12 +492,16 @@ export function signOut() {
 export async function approveEntry({
   quoteId,
   version,
+  fixedBudget,
   blockhash,
   lamports,
   until,
   serverNow,
 }) {
-  if (!vault || !active?.provider) throw Error("External wallet required.");
+  if (!vault || !active) throw Error("Sign in first.");
+  $("approveEntry").querySelector(".btnLabel").textContent = active.provider
+    ? "Continue to wallet"
+    : "Pay 0.100015 SOL";
   const bytes = payment(
     active.address,
     vault,
@@ -457,6 +509,7 @@ export async function approveEntry({
     quoteId,
     true,
     version,
+    fixedBudget,
   );
   const account = active;
   displayBalance(account, lamports);

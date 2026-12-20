@@ -299,7 +299,7 @@
       --accent: #ffb140;
     }
     #campaigns .mission:hover {
-      filter: none;
+      filter: grayscale(1) brightness(.72);
     }
     .mission:before,
     .mission:after {
@@ -805,6 +805,36 @@ header {position:sticky;top:0;z-index:8;flex-shrink:0;flex-wrap:wrap;background:
 #entryReview button{font:bold 12px monospace;letter-spacing:.6px;min-height:48px;padding:10px 5px}
 #entryReview button:first-child{width:40%}
 #approveEntry{background:#ffa43f;color:#111b20;border:0;clip-path:polygon(0 0,100% 0,100% 76%,94% 100%,0 100%)}
+#career,#careerDialog{background:linear-gradient(130deg,#14242dec,#071116f5);border:1px solid #a9d0e334;border-top:2px solid #ffac50;color:#fff;box-shadow:0 10px 35px #0005;font:700 12px ui-monospace,monospace}
+#career{width:min(24vw,338px);align-self:flex-end;margin-bottom:2vh;padding:15px 16px;min-width:0;backdrop-filter:blur(9px)}
+#careerDialog{width:min(470px,94vw);padding:20px}
+#careerDialog::backdrop{background:#020a10cc;backdrop-filter:blur(4px)}
+.rankTitle,.rankTitle h2,.myRank{display:flex;align-items:center;justify-content:space-between;gap:7px}
+.rankTitle h2{margin:0;font:bold 13px monospace;letter-spacing:1px;text-transform:uppercase}
+.rankTitle svg{width:18px;height:18px;color:#ffad51}
+#career .rankTitle button{border:0;color:#ffb662;background:none;font:bold 11px monospace;padding:6px 0;letter-spacing:0;width:auto;white-space:nowrap}
+.rankGrid{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:4px;align-items:center;font-variant-numeric:tabular-nums;padding:8px 3px;border-top:1px solid #eef9ff14}
+.rankGrid>span:nth-child(2){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rankGrid>span:first-child{color:#a2bbc7}
+.rankGrid>span:last-child{text-align:right}
+.rankHead{color:#9ab1be;letter-spacing:1px;text-transform:uppercase;font-size:10px;border:0;padding-top:14px}
+.rankList .rankGrid:first-child span{color:#ffb55e}
+.rankList .rankGrid.mine span,.myRank{color:#7de6cf}
+.myRank{border-top:1px solid #7de6cf45;padding:10px 3px 0}
+.rankList p{font:13px/1.45 Arial;color:#ccd9df;margin:0;padding:12px 2px;border-top:1px solid #eef9ff24}
+#rankingRows{overflow:auto;max-height:52dvh}
+#careerDialog p{font:14px/1.4 Arial;color:#b9c9d2}
+#careerDialog button{margin-top:16px}
+@media(min-width:761px) and (max-width:1100px){#career{padding:10px;width:25vw}#career h2{font-size:11px;letter-spacing:0}#career .rankTitle svg{display:none}#career .rankGrid{grid-template-columns:24px minmax(0,1fr) auto;font-size:10px}}
+@media(max-width:760px){#lobby:has(#career:not([hidden])) .stage{flex-direction:column;align-items:flex-start;gap:12px;padding:16px 0}#career{align-self:flex-start;width:min(87vw,350px);margin:0}}
+#savedList{width:100%;background:#101f25;color:white;padding:12px;font:13px monospace}
+#copyStatus{font-size:13px;color:#ffb34f}#oneTime{overflow-wrap:anywhere;user-select:all}
+#campaigns .mission{transition:filter .22s ease}
+.buttonIcon{height:19px;width:19px;vertical-align:middle;margin-inline-end:7px;pointer-events:none;flex:none}
+.btnLabel{pointer-events:none}
+.iconOnly .buttonIcon{margin:0;width:23px;height:23px}
+.iconOnly .btnLabel{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+@media(max-width:750px){header .buttonIcon{margin:0}header .btnLabel{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}}
 </style>
   <section id="lobby">
     <header>
@@ -846,11 +876,17 @@ header {position:sticky;top:0;z-index:8;flex-shrink:0;flex-wrap:wrap;background:
           Enter lobby &nbsp; / &nbsp; 0.1 SOL &nbsp; ›
         </button>
         <button id="practice">
-          Practice against bots &nbsp; · &nbsp; Free
+          Practice · Free
         </button>
         <div id="notice">Connecting to server</div>
         <div id="roster"></div>
       </main>
+      <section id="career" hidden aria-label="All-time leaderboard">
+        <div class="rankTitle"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 3h12v6a6 6 0 0 1-12 0zM6 5H2v2q0 5 5 5m11-7h4v2q0 5-5 5m-5 3v6m-5 0h10"/></svg>Leaderboard</h2><button id="seeRankings" aria-haspopup="dialog">Top 50</button></div>
+        <div class="rankGrid rankHead"><span>#</span><span>All time</span><span>Kills</span></div>
+        <div class="rankList" id="topThree"><p>Loading rankings…</p></div>
+        <div class="myRank" hidden id="quickRank"></div>
+      </section>
       <button id="showMissions" aria-controls="campaigns" aria-expanded="false">
         Campaigns
       </button>
@@ -910,6 +946,14 @@ header {position:sticky;top:0;z-index:8;flex-shrink:0;flex-wrap:wrap;background:
       ><span id="network">SOLANA DEVNET</span>
     </footer>
   </section>
+  <dialog id="careerDialog" aria-labelledby="rankTitle">
+    <div class="rankTitle"><h2 id="rankTitle">All-time leaderboard</h2><small>Top 50</small></div>
+    <p>Total player kills across all paid matches. Practice kills don’t count. Tied players share a rank.</p>
+    <div class="rankGrid rankHead"><span>#</span><span>Player</span><span>Kills</span></div>
+    <div id="rankingRows" class="rankList"><p>Loading rankings…</p></div>
+    <div class="myRank" id="personalRank" hidden></div>
+    <button id="closeRankings">Back to lobby</button>
+  </dialog>
   <dialog id="options">
     <small>PvP &nbsp; / &nbsp; Settings</small>
     <h2>Audio & controls</h2>
@@ -946,14 +990,14 @@ header {position:sticky;top:0;z-index:8;flex-shrink:0;flex-wrap:wrap;background:
   <section>Network fees <b>0.000015 SOL</b></section>
   <section class="total">Total <b>0.100015 SOL</b></section>
   <p>Earn 0.1 SOL per kill. Leave alive to get your stake back. If you die, you lose your stake. Fees are nonrefundable.</p>
-  <footer><button value="cancel" autofocus>Cancel</button><button value="approve" id="approveEntry">Continue to wallet ↗</button></footer>
+  <footer><button id="cancelEntry" value="cancel" autofocus>Cancel</button><button value="approve" id="approveEntry">Continue to wallet</button></footer>
  </form>
 </dialog>
 <dialog id="accounts">
  <small>PvP / Devnet only</small><h2>Sign in with a wallet</h2>
  <p>Approve a sign-in message in your wallet. No transaction or private key entry is required. Use a dedicated devnet wallet.</p>
  <button id="phantom">Sign in with Phantom</button><button id="solflare">Sign in with Solflare</button>
- <button id="resumeWallet">Use saved browser wallet</button>
+ <select hidden id="savedList" aria-label="Saved browser wallet"></select><button id="resumeWallet">Use saved browser wallet</button>
  <button id="createAccount">Create new account</button>
  <p id="accountStatus" role="status"></p>
  <button id="dismissAccount">Cancel</button>
@@ -962,6 +1006,7 @@ header {position:sticky;top:0;z-index:8;flex-shrink:0;flex-wrap:wrap;background:
  <small>New PvP wallet · Devnet only</small><h2>Save your private key now</h2>
  <p>This is the only time PvP will show this key. Save it privately in a password manager. Never send it to anyone or use this wallet for real funds.</p>
  <code id="oneTime" translate="no"></code>
+ <button id="copyKey">Copy private key</button><p id="copyStatus" role="status">Clipboard history may retain a copy.</p>
  <p>After you save it, this browser remembers the wallet. Clearing site data or replacing this account removes your local access. For another device, first import the saved key in a trusted wallet app, then approve sign-in from that app.</p>
  <label><input id="saved" type="checkbox">I saved the key and understand this replaces the browser wallet.</label>
  <button id="acceptKey" disabled>Continue</button><button id="cancelKey">Cancel</button>
@@ -970,7 +1015,7 @@ header {position:sticky;top:0;z-index:8;flex-shrink:0;flex-wrap:wrap;background:
  <small>Devnet only · Never send real funds</small><h2 id="funds">Checking balance…</h2>
  <h3>Receive</h3><code id="address"></code>
  <button id="copyAddress">Copy receive address</button>
- <div class="walletRow"><a id="refreshFunds" role="button">Refresh</a><a href="https://faucet.solana.com/" target="_blank" rel="noreferrer">Devnet faucet ↗</a></div>
+ <div class="walletRow"><a id="refreshFunds" tabindex="0" role="button">Refresh</a><a href="https://faucet.solana.com/" target="_blank" rel="noreferrer">Devnet faucet ↗</a></div>
  <form id="transfer"><h3>Send devnet SOL</h3>
  <input id="recipient" required placeholder="Recipient wallet address" aria-label="Recipient wallet address" autocomplete="off">
  <input id="amount" required inputmode="decimal" placeholder="Amount in devnet SOL" aria-label="Amount in devnet SOL" autocomplete="off">

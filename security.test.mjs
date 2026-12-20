@@ -269,3 +269,51 @@ test("transaction approval finds the payer by verification across wallet formats
     );
   }
 });
+
+import { Rankings } from "./cloud/rankings.mjs";
+import { wire } from "./stake.mjs";
+import { VersionedTransaction } from "@solana/web3.js";
+test("career rankings count eliminations once and exclude refunds", () => {
+  const { bank, alice, bob, hold, ctx } = fixture();
+  const ranking = new Rankings(ctx.storage.sql);
+  hold(bob);
+  const life = hold(alice);
+  bank.award(life, address(bob), "Elimination");
+  bank.award(life, address(bob), "Elimination");
+  bank.award(hold(alice), address(alice), "Queue refund");
+  ranking.recordName(address(bob), "Ranger");
+  const result = ranking.snapshot(address(bob));
+  assert.deepEqual(result.top, [{ rank: 1, name: "Ranger", kills: 1 }]);
+  assert.equal(result.me.rank, 1);
+  assert.equal(ranking.snapshot(address(alice)).me.kills, 0);
+  assert.equal(JSON.stringify(result).includes(address(bob)), false);
+  assert.deepEqual(
+    new Rankings(ctx.storage.sql).snapshot(null).top,
+    result.top,
+  );
+});
+test("v0 entry fixes compute limit and priority price before signing", () => {
+  const bytes = payment(
+    address(wallet()),
+    address(wallet()),
+    address(wallet()),
+    crypto.randomUUID(),
+    true,
+    0,
+    true,
+  );
+  const tx = VersionedTransaction.deserialize(
+    wire(bytes, new Uint8Array(64), new Uint8Array(64)),
+  );
+  const ins = tx.message.compiledInstructions;
+  assert.equal(ins.length, 4);
+  assert.deepEqual([...ins[0].data], [2, 160, 134, 1, 0]);
+  assert.deepEqual([...ins[1].data], [3, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.equal(
+    new DataView(ins[2].data.buffer, ins[2].data.byteOffset).getBigUint64(
+      4,
+      true,
+    ),
+    100005000n,
+  );
+});

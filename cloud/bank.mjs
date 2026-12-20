@@ -222,6 +222,7 @@ export class Bank {
     id = crypto.randomUUID(),
     entry = true,
     version = "legacy",
+    fixedBudget = false,
   ) {
     let balance;
     if (entry) {
@@ -240,6 +241,7 @@ export class Bank {
       id,
       entry,
       version,
+      fixedBudget,
     );
     const fee = (
       await this.rpc("getFeeForMessage", [
@@ -253,6 +255,7 @@ export class Bank {
       id,
       owner,
       version,
+      fixedBudget,
       balance,
       blockhash,
       expiry,
@@ -292,6 +295,7 @@ export class Bank {
         q.id,
         true,
         q.version,
+        q.fixedBudget,
       );
       if (encode(expected) !== encode(q.msg))
         throw Error("Entry quote mismatch");
