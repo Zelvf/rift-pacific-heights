@@ -18,6 +18,7 @@ const server = http.createServer((req, res) => {
   );
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (
+    req.url === "/pvp.png" ||
     req.url === "/campaigns.png" ||
     req.url === "/block.png" ||
     ["/face.png", "/face1.png", "/face2.png", "/face3.png"].includes(req.url)

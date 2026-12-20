@@ -3,7 +3,10 @@
   <meta charset="utf-8" /><meta
     name="viewport"
     content="width=device-width,initial-scale=1"
-  /><title>PvP — Player vs Player</title>
+  />
+  <link rel="icon" type="image/png" href="/pvp.png" />
+  <link rel="apple-touch-icon" href="/pvp.png" />
+  <title>PvP — Player vs Player</title>
   <style>
     #hud {
       z-index: 5;
@@ -78,14 +81,6 @@
     }
     a {
       cursor: pointer;
-    }
-    strong {
-      font: italic 1000 27px Arial;
-      letter-spacing: -2px;
-    }
-    strong b {
-      letter-spacing: -4px;
-      margin-right: 12px;
     }
     main {
       width: min(385px, 93%);
@@ -767,7 +762,7 @@
         height: 41px;
       }
     }
-   .brand{display:flex;align-items:center;gap:10px}.brand span{font-size:9px;width:60px;color:#fdb669}
+   .brand{display:flex;align-items:center;gap:10px}.brand img{width:clamp(88px,10vw,124px);aspect-ratio:3;object-fit:cover;object-position:50% 52%;mix-blend-mode:screen}.brand span{font-size:9px;width:60px;color:#fdb669}
 #invite{background:#ffab48;color:#111e23;padding:10px 14px;cursor:pointer}
 #accounts button,#panel button,#panel input,#backup button{margin-top:7px}dialog{max-height:90dvh;overflow:auto;word-break:normal}
 dialog code{display:block;padding:13px;background:#081116;word-break:break-all;user-select:all;font:14px monospace}
@@ -845,7 +840,7 @@ header {position:sticky;top:0;z-index:8;flex-shrink:0;flex-wrap:wrap;background:
         </svg>
         <span id="walletLabel">Wallet · Sign in</span>
       </a>
-      <div class="brand"><strong><b> /// </b>PvP</strong><span>Player vs Player</span></div><span id="online">Connecting</span
+      <div class="brand"><img src="/pvp.png" alt="PvP" /><span>Player vs Player</span></div><span id="online">Connecting</span
       ><a
         id="view"
         title="Switch between local 3D and Unreal Pixel Streaming"

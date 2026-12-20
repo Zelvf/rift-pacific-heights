@@ -10,6 +10,8 @@ const allowed = new Set([
   "game.js",
   "_headers",
   "icon.svg",
+  "pvp.png",
+  "pvp-tab.png",
   ...names.map((name) => name + ".webp"),
 ]);
 if (
@@ -30,7 +32,7 @@ let html = (await fs.readFile("public/index.html", "utf8"))
     '<button id="enter" disabled>Join match · Free</button>',
   )
   .replace(/<a\s+id="view"[\s\S]*?<\/a\s*>/, '<a id="view" hidden></a>')
-  .replace("<title>", '<link rel="icon" href="/icon.svg"><title>')
+  .replace('type="image/png" href="/pvp.png"', 'type="image/png" sizes="64x64" href="/pvp-tab.png"')
   .replace("SOLANA DEVNET", "FREE PLAY")
   .replace(/5 SOL\s*<small>DEVNET<\/small>/, paid ? "5 SOL" : "SOON")
   .replaceAll("campaigns.png", "campaigns.webp");
@@ -106,7 +108,8 @@ await build({
     },
   ],
 });
-await fs.writeFile(
-  dir + "/icon.svg",
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#0b171c"/><path stroke="#ffad40" stroke-width="7" d="M9 53L25 11M24 53L40 11M39 53L55 11"/></svg>',
-);
+await Promise.all([
+  sharp("public/pvp.png").resize(384, 384).png().toFile(dir + "/pvp.png"),
+  sharp("public/pvp.png").resize(64, 64).png().toFile(dir + "/pvp-tab.png"),
+  fs.rm(dir + "/icon.svg", { force: true }),
+]);
