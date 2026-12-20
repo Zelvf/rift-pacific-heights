@@ -495,7 +495,7 @@ async function play() {
       paying = true;
       buttons();
       notice("Checking entry…");
-      send("offer", player);
+      send("offer", { ...player, version: 0 });
       return;
     }
     if (!local) {

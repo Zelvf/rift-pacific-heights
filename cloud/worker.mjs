@@ -273,9 +273,15 @@ export class CityRoom extends DurableObject {
               String(m.name || "Scout")
                 .replace(/[^a-zA-Z0-9_-]/g, "")
                 .slice(0, 14) || "Scout";
-            p.quote = await bank.quote(p.identity);
+            p.quote = await bank.quote(
+              p.identity,
+              undefined,
+              true,
+              m.version === 0 ? 0 : "legacy",
+            );
             send(p, {
               quoteId: p.quote.id,
+              version: p.quote.version,
               blockhash: p.quote.blockhash,
               lamports: p.quote.balance,
               until: p.quote.until,

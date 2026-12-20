@@ -10,9 +10,9 @@ function key(s) {
   if (k.length !== 32) throw Error("Bad address");
   return k;
 }
-// Legacy message with a single transfer and a unique public memo.
+// Payment message with a single transfer and a unique public memo.
 // Entry requires both payer and vault signatures so a discarded quote cannot land.
-export function payment(from, to, blockhash, id, entry) {
+export function payment(from, to, blockhash, id, entry, version = "legacy") {
   if (!/^[0-9a-f-]{36}$/.test(id) || from === to)
     throw Error("Invalid payment");
   const data = new Uint8Array(8);
@@ -24,7 +24,7 @@ export function payment(from, to, blockhash, id, entry) {
   const note = new TextEncoder().encode(
     (entry ? "PvP entry " : "PvP settlement ") + id,
   );
-  return Uint8Array.of(
+  const legacy = Uint8Array.of(
     entry ? 2 : 1,
     0,
     2,
@@ -50,10 +50,14 @@ export function payment(from, to, blockhash, id, entry) {
     note.length,
     ...note,
   );
+  // Version 0 uses the same static accounts and an empty lookup table list.
+  if (version === 0) return Uint8Array.of(128, ...legacy, 0);
+  if (version !== "legacy") throw Error("Unsupported transaction version");
+  return legacy;
 }
 export function wire(message, ...signatures) {
   if (
-    signatures.length !== message[0] ||
+    signatures.length !== (message[0] === 128 ? message[1] : message[0]) ||
     signatures.some((s) => s.length !== 64)
   )
     throw Error("Incorrect signatures");

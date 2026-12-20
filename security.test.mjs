@@ -221,3 +221,51 @@ test("balance reader preserves zero and the exact quote balance, never substitut
   for (amount of [null, undefined, -1, 1.5, "0"])
     await assert.rejects(bank.playerBalance(owner), /unavailable/);
 });
+
+import { signExact } from "./wallet-signature.mjs";
+test("transaction approval finds the payer by verification across wallet formats", async () => {
+  const payer = wallet(),
+    a = address(payer),
+    b = address(wallet());
+  for (const version of [0, "legacy"]) {
+    const bytes = payment(
+      a,
+      b,
+      address(wallet()),
+      crypto.randomUUID(),
+      true,
+      version,
+    );
+    const sig = nacl.sign.detached(bytes, payer.secretKey);
+    const provider = { publicKey: a };
+    for (const response of [
+      { signature: bs58.encode(sig) },
+      { signatures: [new Uint8Array(64), { signature: sig }] },
+      { signature: { type: "Buffer", data: [...sig] } },
+    ]) {
+      provider.signTransaction = async (tx) => {
+        assert.equal(tx.version, version);
+        return response;
+      };
+      assert.deepEqual(await signExact(provider, a, bytes), sig);
+    }
+    provider.signTransaction = async (tx) => {
+      tx.signatures[0] = sig;
+      return { signedTransaction: tx.serialize() };
+    };
+    assert.deepEqual(await signExact(provider, a, bytes), sig);
+    provider.signTransaction = async (tx) => {
+      tx.signatures[0] = sig;
+      tx.message.recentBlockhash = address(wallet());
+      return tx;
+    };
+    await assert.rejects(signExact(provider, a, bytes), /changed the payment/);
+    provider.signTransaction = async () => ({
+      signature: nacl.sign.detached(bytes, wallet().secretKey),
+    });
+    await assert.rejects(
+      signExact(provider, a, bytes),
+      /No valid player signature/,
+    );
+  }
+});

@@ -1,14 +1,10 @@
 // Browser-only disposable devnet signer. No RPC or game server receives the private key.
 import nacl from "tweetnacl";
 import bs58 from "bs58";
-import {
-  PublicKey,
-  SystemProgram,
-  Transaction,
-  VersionedTransaction,
-} from "@solana/web3.js";
+import { PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 const $ = (id) => document.getElementById(id);
-import { MAINNET, payment, wire, encode } from "./stake.mjs";
+import { signExact } from "./wallet-signature.mjs";
+import { MAINNET, payment, encode } from "./stake.mjs";
 const vault = document.documentElement.dataset.escrow;
 const unit = vault ? " SOL" : " devnet SOL";
 const genesis = vault
@@ -326,7 +322,7 @@ $("confirmTransfer").onclick = async () => {
   let sig;
   try {
     if (Date.now() > until) throw Error("Quote expired. Review again.");
-    const signature = await signTransfer(tx, bytes);
+    const signature = await signTransfer(bytes);
     tx.addSignature(from, signature);
     const raw = await tx.serialize();
     sig = bs58.encode(signature);
@@ -376,32 +372,15 @@ $("confirmTransfer").onclick = async () => {
 export function current() {
   return active;
 }
-export async function signTransfer(tx, bytes) {
+export async function signTransfer(bytes) {
   if (!active) throw Error("Sign in first.");
   if (!active.provider)
     return new Uint8Array(
       await crypto.subtle.sign("Ed25519", active.signer, bytes),
     );
   const account = active;
-  const provider = active.provider;
-  if (provider.publicKey?.toString() !== active.address)
-    throw Error("Wallet changed. Sign in again.");
-  // Injected wallets expect synchronous wire serialization. Legacy Transaction.serialize returns a Promise.
-  const unsigned = VersionedTransaction.deserialize(
-    wire(bytes, ...Array.from({ length: bytes[0] }, () => new Uint8Array(64))),
-  );
-  if (encode(unsigned.message.serialize()) !== encode(bytes))
-    throw Error("Wallet message mismatch.");
-  const approved = await provider.signTransaction(unsigned);
-  if (active !== account || provider.publicKey?.toString() !== account.address)
-    throw Error("Wallet changed during approval");
-  const sig = new Uint8Array(
-    approved.signature ??
-      approved.signatures?.[0]?.signature ??
-      approved.signatures?.[0],
-  );
-  if (!nacl.sign.detached.verify(bytes, sig, bs58.decode(active.address)))
-    throw Error("Signature mismatch.");
+  const sig = await signExact(account.provider, account.address, bytes);
+  if (active !== account) throw Error("Wallet changed during approval.");
   return sig;
 }
 export async function signIn(type, getChallenge, verifyProof) {
@@ -464,23 +443,25 @@ export function signOut() {
 
 export async function approveEntry({
   quoteId,
+  version,
   blockhash,
   lamports,
   until,
   serverNow,
 }) {
   if (!vault || !active?.provider) throw Error("External wallet required.");
-  const bytes = payment(active.address, vault, blockhash, quoteId, true);
-  const tx = Transaction.from(
-    wire(bytes, new Uint8Array(64), new Uint8Array(64)),
+  const bytes = payment(
+    active.address,
+    vault,
+    blockhash,
+    quoteId,
+    true,
+    version,
   );
-  if (encode(tx.serializeMessage()) !== encode(bytes))
-    throw Error("Wallet message mismatch.");
   const account = active;
   displayBalance(account, lamports);
   $("entryFunds").textContent =
     account.balance === undefined ? "—" : format(account.balance) + unit;
-  $("entryVault").textContent = vault;
   const dialog = $("entryReview");
   const lifetime = Number.isFinite(until - serverNow)
     ? Math.min(40000, until - serverNow - 3000)
@@ -505,5 +486,5 @@ export async function approveEntry({
     throw Error("Entry expired. Press Play to try again.");
   if (accepted !== "approve") throw Error("Entry cancelled.");
   if (account !== active) throw Error("Wallet changed. Sign in again.");
-  return encode(await signTransfer(tx, bytes));
+  return encode(await signTransfer(bytes));
 }

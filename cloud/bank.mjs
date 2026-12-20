@@ -217,7 +217,12 @@ export class Bank {
     if (!Number.isSafeInteger(n) || n < 0) throw Error("Balance unavailable");
     return n;
   }
-  async quote(owner, id = crypto.randomUUID(), entry = true) {
+  async quote(
+    owner,
+    id = crypto.randomUUID(),
+    entry = true,
+    version = "legacy",
+  ) {
     let balance;
     if (entry) {
       await this.ready();
@@ -234,6 +239,7 @@ export class Bank {
       blockhash,
       id,
       entry,
+      version,
     );
     const fee = (
       await this.rpc("getFeeForMessage", [
@@ -246,6 +252,7 @@ export class Bank {
     return {
       id,
       owner,
+      version,
       balance,
       blockhash,
       expiry,
@@ -278,7 +285,14 @@ export class Bank {
         q.owner === this.address
       )
         throw Error("Invalid entry signature");
-      const expected = payment(q.owner, this.address, q.blockhash, q.id, true);
+      const expected = payment(
+        q.owner,
+        this.address,
+        q.blockhash,
+        q.id,
+        true,
+        q.version,
+      );
       if (encode(expected) !== encode(q.msg))
         throw Error("Entry quote mismatch");
       const sig = decode(signature);
