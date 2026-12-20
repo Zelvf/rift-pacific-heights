@@ -94,6 +94,7 @@ export function award(r, to, reason) {
   if (r.state !== "held") return;
   Object.assign(r, { to, reason, state: "queued" });
   save(r);
+  return reason === "Elimination";
 }
 export function history(pub) {
   return records

@@ -1,4 +1,10 @@
 import "./icons.js";
+import {
+  resetMatchHud,
+  showAward,
+  syncTags,
+  drawMatchHud,
+} from "./match-hud.js";
 import * as T from "three";
 import nacl from "tweetnacl";
 import bs58 from "bs58";
@@ -618,6 +624,7 @@ function end() {
   keys = {};
   me = null;
   reset();
+  resetMatchHud();
   clearInput();
   document.exitPointerLock?.();
   $("hud").hidden = true;
@@ -783,6 +790,15 @@ ws.onmessage = async (e) => {
   }
   if (m.standings) showRankings(m.standings);
   if (m.history) {
+    if (vault && !playing && current()) {
+      const account = current();
+      const settled = m.history
+        .filter((r) => r.state === "paid" && r.to === account.address)
+        .map((r) => r.payout)
+        .join(",");
+      if (settled && settled !== account.settled) refreshBalance();
+      account.settled = settled;
+    }
     let h = $("history");
     h.replaceChildren();
     for (let r of m.history) {
@@ -891,6 +907,7 @@ ws.onmessage = async (e) => {
   if (m.start) {
     if ($("careerDialog").open) $("careerDialog").close();
     playing = true;
+    resetMatchHud(!free && m.practice === false, !vault);
     broken = previousShot = combo = fallen = 0;
     board = "";
     txt("streak", "");
@@ -916,6 +933,7 @@ ws.onmessage = async (e) => {
   if (m.state && playing) {
     me = m.state.find((p) => p.id === id);
     leaders(m.state);
+    syncTags(m.state, me);
     broken = m.broken || 0;
     if (me.serial !== previousShot) {
       const now = performance.now();
@@ -949,7 +967,8 @@ ws.onmessage = async (e) => {
   }
   if (m.prop !== undefined && me)
     damage.strike(m, Date.now() + timeOffset * 1000, me);
-  if (m.frag) {
+  if (m.frag && playing) {
+    showAward(m.credits);
     foley("frag");
     txt(
       "streak",
@@ -1000,7 +1019,7 @@ ws.onmessage = async (e) => {
           ? "Practice complete"
           : free
             ? "Join again for free"
-            : (m.kills * 0.1).toFixed(1) +
+            : ((m.credits ?? m.kills) / 10).toFixed(1) +
               " SOL earned • Check wallet for settlement"),
     );
     setTimeout(refresh, 6000);
@@ -1240,5 +1259,6 @@ function render(t) {
   cam.updateProjectionMatrix();
   weather(Date.now() / 1000 + timeOffset);
   gl.render(scene, cam);
+  if (playing && me) drawMatchHud(cam, models, broken, scope());
 }
 requestAnimationFrame(render);

@@ -84,6 +84,7 @@ export class Bank {
         ticket.id,
       );
       this.wake();
+      return reason === "Elimination";
     };
     this.wake();
   }

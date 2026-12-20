@@ -64,8 +64,9 @@ export class CityRoom extends DurableObject {
     }
     const settle = this.bank
       ? (ticket, to, reason) => {
-          this.bank.award(ticket, to, reason);
-          if (reason === "Elimination") this.rankings.invalidate();
+          const credited = this.bank.award(ticket, to, reason);
+          if (credited) this.rankings.invalidate();
+          return credited;
         }
       : undefined;
     this.arena = createArena(send, settle, this.bank?.locks, 48);

@@ -830,6 +830,37 @@ header {position:sticky;top:0;z-index:8;flex-shrink:0;flex-wrap:wrap;background:
 .iconOnly .buttonIcon{margin:0;width:23px;height:23px}
 .iconOnly .btnLabel{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 @media(max-width:750px){header .buttonIcon{margin:0}header .btnLabel{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}}
+#nameTags{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#nameTags span{position:absolute;left:0;top:0;background:#061018ed;color:#fff;border-top:2px solid #ff7457;padding:3px 8px;font:bold clamp(10px,1vw,14px) monospace;letter-spacing:.35px;white-space:nowrap}
+#nameTags span:after{content:"";position:absolute;top:100%;left:50%;transform:translateX(-50%);border:4px solid transparent;border-top-color:#ff7457}
+#earnings{position:absolute;right:3%;top:4%;width:174px;padding:9px 12px;border-top:3px solid #ffae43;background:#071117ec;color:#ffe7c7;letter-spacing:1px;font:bold 11px monospace;text-transform:uppercase;transform-origin:top right}
+#earned{display:block;color:#ffb442;font:italic 1000 25px Arial;letter-spacing:-1px;white-space:nowrap}
+#credits{position:absolute;top:calc(100% + 6px);right:0;left:0;display:grid;gap:4px;z-index:2}
+#credits div{background:#ffb13c;color:#091119;box-shadow:0 3px 17px #0006;text-shadow:none;text-align:center;font:italic 1000 20px Arial;padding:6px;animation:credit 1.4s both}
+@keyframes credit{0%{opacity:0;transform:translateY(17px) scale(.83)}12%{opacity:1;transform:translateY(0) scale(1.06)}24%,76%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-7px)}}
+#earnings:not([hidden])~#actions{right:calc(3% + 184px)}
+#earnings:not([hidden])~#feed{top:calc(4% + 60px);right:calc(3% + 185px)}
+#earnings:not([hidden])~#leaders{top:max(19%,calc(4% + 112px))}
+#selfStats{width:156px;display:flex;justify-content:space-between;gap:4px;font-size:11px;letter-spacing:.4px;white-space:nowrap}
+#myName{overflow:hidden;text-overflow:ellipsis}
+#score{flex:none}
+#streak{width:max-content;max-width:90vw;text-align:center}
+@media(pointer:coarse),(max-width:720px){#selfStats{width:108px;font-size:9px}#streak{font-size:11px}}
+@media(max-width:900px),(max-height:540px),(pointer:coarse){
+ #earnings{top:2%;right:2%;width:116px;padding:4px 6px;font-size:8px;letter-spacing:0}
+ #earned{font-size:17px}#credits div{font-size:14px;padding:4px}
+ #earnings:not([hidden])~#actions{top:2%;right:calc(2% + 123px)}
+ #earnings:not([hidden])~#leaders{top:calc(2% + 78px);right:2%}
+ #earnings:not([hidden])~#feed{top:18%;right:calc(2% + 125px)}
+
+}
+@media(max-width:620px){
+ #earnings:not([hidden])~#actions{right:2%;top:calc(2% + 78px)}
+ #earnings:not([hidden])~#leaders{top:calc(2% + 122px)}
+ #earnings:not([hidden])~#timer{top:5%;left:45%;font-size:8px}
+ #earnings:not([hidden])~#feed{top:13%;right:calc(2% + 120px);font-size:9px}
+}
+@media(prefers-reduced-motion:reduce){#credits div{animation:none}}
 </style>
   <section id="lobby">
     <header>
@@ -1021,6 +1052,11 @@ header {position:sticky;top:0;z-index:8;flex-shrink:0;flex-wrap:wrap;background:
 </dialog>
 <div id="fallen" hidden><small>PLAYER VS PLAYER</small><strong>DOWNED</strong><p id="deathInfo"></p></div>
   <section id="hud" hidden>
+    <div id="nameTags" aria-hidden="true"></div>
+    <div id="earnings" hidden>
+      <div>Match earnings</div><output id="earned">0.0 SOL</output>
+      <div id="credits" aria-live="polite"></div>
+    </div>
     <div id="scope" hidden><i></i></div>
     <div id="mapBox">
       <canvas id="radar" width="260" height="260"></canvas
@@ -1035,7 +1071,7 @@ header {position:sticky;top:0;z-index:8;flex-shrink:0;flex-wrap:wrap;background:
       <div>
         <div id="health"></div>
         <div id="life"><div id="bar"></div></div>
-        <div id="score"></div>
+        <div id="selfStats"><span id="myName"></span><span id="score"></span></div>
       </div>
     </div>
     <div id="actions">

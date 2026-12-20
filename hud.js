@@ -87,10 +87,8 @@ export function status(m, me, yaw, hands) {
   $("health").textContent = me.hp + " HP";
   $("bar").style.width = me.hp + "%";
   $("bar").style.background = me.hp > 30 ? "#76efc5" : "#ff684a";
-  $("score").textContent =
-    me.kills +
-    " kills" +
-    (m.practice || m.free ? "" : " · " + (me.kills * 0.1).toFixed(1) + " SOL");
+  $("myName").textContent = me.name;
+  $("score").textContent = me.kills + (me.kills === 1 ? " kill" : " kills");
   $("ammo").textContent =
     (me.sniper ? "M7  /  6×" : "AR  /  Auto") +
     "\n" +

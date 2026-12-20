@@ -317,3 +317,42 @@ test("v0 entry fixes compute limit and priority price before signing", () => {
     100005000n,
   );
 });
+
+import { createArena, applyInput } from "./arena.mjs";
+test("match earnings only count eliminations accepted by the ledger", () => {
+  for (const eligible of [true, false]) {
+    const { bank, hold, alice, bob } = fixture();
+    const alicePlayer = {
+      id: 1,
+      name: "Ace",
+      pub: address(alice),
+      ticket: eligible ? hold(alice) : null,
+    };
+    const other = {
+      id: 2,
+      name: "Raven",
+      pub: address(bob),
+      ticket: hold(bob),
+    };
+    const received = [];
+    const arena = createArena((p, m) => {
+      if (p === alicePlayer) received.push(m);
+    }, bank.award);
+    arena.start([alicePlayer, other]);
+    arena.live.begin = 0;
+    alicePlayer.shield = other.shield = 0;
+    other.hp = 25;
+    applyInput(alicePlayer, { a: 0, b: -Math.atan(0.079), fire: true });
+    arena.advance();
+    const frag = received.find((m) => m.frag);
+    assert.equal(frag.streak, 1);
+    assert.equal(frag.credits, Number(eligible));
+    assert.equal(
+      bank.history(address(bob))[0].to,
+      address(eligible ? alice : bob),
+    );
+    arena.leave(alicePlayer);
+    arena.advance();
+    assert.equal(received.find((m) => m.result).credits, Number(eligible));
+  }
+});

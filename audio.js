@@ -178,3 +178,47 @@ export function foley(kind, volume = 1) {
     burst(0.04, 0.1, 6000, 0.21);
   }
 }
+
+// Layered metallic impacts using the same inharmonic resonances as the trailer.
+let creditBuffer;
+export function creditSound() {
+  if (!ctx || !+sliders[0].value) return;
+  if (!creditBuffer) {
+    const rate = ctx.sampleRate;
+    creditBuffer = ctx.createBuffer(1, Math.ceil(rate * 0.65), rate);
+    const data = creditBuffer.getChannelData(0);
+    for (const [delay, level] of [
+      [0, 1],
+      [0.06, 0.82],
+      [0.12, 0.59],
+      [0.21, 0.24],
+    ]) {
+      const offset = Math.round(delay * rate);
+      for (const [frequency, decay] of [
+        [2784, 17],
+        [4385, 25],
+        [6204, 44],
+        [1580, 21],
+        [7320, 91],
+      ]) {
+        const hz = frequency * (0.98 + 0.04 * Math.random());
+        for (let j = 0; j < rate * 0.4; j++) {
+          const t = j / rate;
+          data[offset + j] +=
+            0.079 *
+            level *
+            Math.sin(2 * Math.PI * hz * t) *
+            Math.exp(-decay * t);
+        }
+      }
+      for (let j = 0; j < rate * 0.04; j++)
+        data[offset + j] +=
+          (Math.random() - 0.5) * level * 0.46 * Math.exp((-180 * j) / rate);
+    }
+  }
+  const source = ctx.createBufferSource();
+  source.buffer = creditBuffer;
+  source.connect(bus);
+  source.start(ctx.currentTime + 0.08);
+  burst(0.08, 0.23, 380, 0.52, 0, 150);
+}

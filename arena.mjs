@@ -106,6 +106,7 @@ export function createArena(
       aim: false,
       run: false,
       kills: 0,
+      credits: 0,
       killer: null,
       next: 0,
       loading: 0,
@@ -150,6 +151,7 @@ export function createArena(
       result: reason,
       killer: p.killer,
       kills: p.kills,
+      credits: p.credits,
       practice: p.room.practice,
     });
     p.room = null;
@@ -272,13 +274,12 @@ export function createArena(
           if (!q.hp) {
             p.kills++;
             q.killer = p.name;
-            send(p, { frag: q.name, streak: p.kills });
-
             if (q.ticket) {
-              award(q.ticket, p.pub, "Elimination");
+              if (award(q.ticket, p.pub, "Elimination") === true) p.credits++;
               q.ticket = null;
               locks.delete(q.pub);
             }
+            send(p, { frag: q.name, streak: p.kills, credits: p.credits });
             for (let a of active) send(a, { feed: p.name + "  ›  " + q.name });
           }
         }
