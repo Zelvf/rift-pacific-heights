@@ -92,7 +92,7 @@ export async function listSaved() {
   for (const addr of addresses) list.add(new Option(addr, addr));
   list.hidden = !addresses.length;
 }
-async function firstUse(replace = false) {
+async function firstUse(replace = false, automatic = false) {
   await connect();
   let found = await store("get");
   if (found && !replace) return found;
@@ -130,17 +130,43 @@ async function firstUse(replace = false) {
   pkcs.fill(0);
   const record = { signer, address: bs58.encode(pair.publicKey) };
   const modal = $("backup");
+  const manual = (show) => {
+    $("saved").parentElement.hidden = !show;
+    $("acceptKey").hidden = !show;
+  };
+  manual(!automatic);
+  $("copyKey").disabled = false;
+  $("copyKey").querySelector(".btnLabel").textContent = automatic
+    ? "Copy private key & continue"
+    : "Copy private key";
+  $("cancelKey").querySelector(".btnLabel").textContent = automatic
+    ? "Skip setup"
+    : "Cancel";
   try {
     const ok = await new Promise((resolve) => {
       $("oneTime").textContent = bs58.encode(priv);
       $("copyStatus").textContent = "Clipboard history may retain a copy.";
       $("copyKey").onclick = async () => {
+        const handler = $("copyKey").onclick;
+        $("copyKey").disabled = true;
         try {
           await navigator.clipboard.writeText($("oneTime").textContent);
+          if (!modal.open || handler !== $("copyKey").onclick) return;
+          if (automatic) {
+            $("saved").checked = true;
+            $("oneTime").textContent = "";
+            modal.close("saved");
+            return;
+          }
           $("copyStatus").textContent =
             "Copied. Save it privately, then clear your clipboard history.";
         } catch {
-          $("copyStatus").textContent = "Select the key and copy it manually.";
+          if (!modal.open || handler !== $("copyKey").onclick) return;
+          manual(true);
+          $("copyStatus").textContent =
+            "Select the key, copy it manually and confirm you saved it.";
+        } finally {
+          if (handler === $("copyKey").onclick) $("copyKey").disabled = false;
         }
       };
       $("saved").checked = false;
@@ -160,7 +186,10 @@ async function firstUse(replace = false) {
         resolve(modal.returnValue === "saved" && $("saved").checked);
       modal.showModal();
     });
-    if (!ok) return null;
+    if (!ok) {
+      if (automatic) localStorage.pvpSetupSkipped = "1";
+      return null;
+    }
     await store(!vault && replace ? "put" : "add", record);
     if (old) localStorage.removeItem("riftDev");
     return record;
@@ -203,6 +232,24 @@ export async function ensure(replace = false, auth) {
       loading = null;
     });
   return activate(await loading, auth);
+}
+export async function openPlayerWallet(auth) {
+  // Serialize first visits so two tabs cannot offer different new keys.
+  const start = async () => {
+    if (localStorage.pvpLoggedOut) return null;
+    if (
+      localStorage.pvpLastAddress ||
+      localStorage.pvpSetupSkipped ||
+      (await savedAddresses()).length
+    )
+      return restore(false, auth);
+    const record = await firstUse(false, true);
+    if (!record) return null;
+    return activate(record, auth);
+  };
+  return navigator.locks
+    ? navigator.locks.request("pvp-wallet-start", start)
+    : start();
 }
 export async function restore(explicit = false, auth) {
   if (!explicit && localStorage.pvpLoggedOut) return null;

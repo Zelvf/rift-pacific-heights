@@ -159,6 +159,7 @@ import {
   current,
   ensure,
   listSaved,
+  openPlayerWallet,
   restore,
   signIn,
   signOut,
@@ -719,7 +720,7 @@ ws.onmessage = async (e) => {
     }
     if (vault) {
       try {
-        const account = await restore(false, (type, data) =>
+        const account = await openPlayerWallet((type, data) =>
           requestAuth(type, data, true),
         );
         notice(

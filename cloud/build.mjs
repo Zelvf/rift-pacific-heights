@@ -56,6 +56,10 @@ if (paid) {
       "Never send it to anyone or use this wallet for real funds.",
       "Anyone with the key can spend your SOL. Never share it. This site and anyone using this browser profile can authorize payments. Keep only small amounts here.",
     )
+    .replace(
+      "After you save it, this browser remembers the wallet.",
+      "Paste the copied key into a private password manager immediately, then clear your clipboard history. This browser remembers the wallet.",
+    )
     .replace(" or replacing this account", "")
     .replace(" and understand this replaces the browser wallet", " privately")
     .replaceAll("Devnet only", "Solana")
