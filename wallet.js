@@ -1,7 +1,12 @@
 // Browser-only disposable devnet signer. No RPC or game server receives the private key.
 import nacl from "tweetnacl";
 import bs58 from "bs58";
-import { PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
+import {
+  PublicKey,
+  SystemProgram,
+  Transaction,
+  VersionedTransaction,
+} from "@solana/web3.js";
 const $ = (id) => document.getElementById(id);
 import { MAINNET, payment, wire, encode } from "./stake.mjs";
 const vault = document.documentElement.dataset.escrow;
@@ -161,22 +166,62 @@ export async function restore(explicit = false) {
   }
   return active;
 }
+let readBalance;
+export function setBalanceReader(reader) {
+  readBalance = reader;
+}
+function displayBalance(account, n) {
+  if (active !== account || !Number.isSafeInteger(n) || n < 0) return;
+  account.balance = n;
+  $("funds").textContent = format(n) + unit;
+  $("walletLabel").textContent = format(n) + (vault ? " SOL" : " SOL · DEV");
+}
 export async function refreshBalance() {
-  if (!active) return;
   const account = active;
-  if ($("walletLabel").textContent.includes("Sign in"))
-    $("walletLabel").textContent = vault ? "Wallet" : "Wallet · Devnet";
+  if (!account) return;
+  if (account.refreshing) return account.refreshing;
+  if (account.balance === undefined) {
+    $("funds").textContent = "Checking balance…";
+    $("walletLabel").textContent = "Wallet · …";
+  }
+  account.refreshing = (async () => {
+    try {
+      if (
+        account.provider &&
+        account.provider.publicKey?.toString() !== account.address
+      )
+        throw Error("switched");
+      let n;
+      if (vault && readBalance) n = await readBalance(account.address);
+      else {
+        await check();
+        n = (
+          await rpc("getBalance", [
+            account.address,
+            { commitment: "confirmed" },
+          ])
+        ).value;
+      }
+      displayBalance(account, n);
+    } catch (e) {
+      if (active !== account) return;
+      const switched = e.message === "switched";
+      $("funds").textContent = switched
+        ? "Wallet changed. Sign in again."
+        : account.balance !== undefined
+          ? format(account.balance) + unit + " · Last known balance"
+          : "Balance unavailable. Tap Refresh.";
+      $("walletLabel").textContent = switched
+        ? "Switch wallet"
+        : account.balance !== undefined
+          ? format(account.balance) + unit + " · Last known"
+          : "Wallet · Retry";
+    }
+  })();
   try {
-    await check();
-    const n = (
-      await rpc("getBalance", [account.address, { commitment: "confirmed" }])
-    ).value;
-    if (account !== active) return;
-    $("funds").textContent = format(n) + unit;
-    $("walletLabel").textContent = format(n) + (vault ? " SOL" : " SOL · DEV");
-  } catch {
-    if (account === active)
-      $("funds").textContent = "Balance unavailable. Retry refresh.";
+    await account.refreshing;
+  } finally {
+    account.refreshing = null;
   }
 }
 const message = (t) => ($("transferStatus").textContent = t);
@@ -341,10 +386,20 @@ export async function signTransfer(tx, bytes) {
   const provider = active.provider;
   if (provider.publicKey?.toString() !== active.address)
     throw Error("Wallet changed. Sign in again.");
-  const approved = await provider.signTransaction(tx);
+  // Injected wallets expect synchronous wire serialization. Legacy Transaction.serialize returns a Promise.
+  const unsigned = VersionedTransaction.deserialize(
+    wire(bytes, ...Array.from({ length: bytes[0] }, () => new Uint8Array(64))),
+  );
+  if (encode(unsigned.message.serialize()) !== encode(bytes))
+    throw Error("Wallet message mismatch.");
+  const approved = await provider.signTransaction(unsigned);
   if (active !== account || provider.publicKey?.toString() !== account.address)
     throw Error("Wallet changed during approval");
-  const sig = new Uint8Array(approved.signature);
+  const sig = new Uint8Array(
+    approved.signature ??
+      approved.signatures?.[0]?.signature ??
+      approved.signatures?.[0],
+  );
   if (!nacl.sign.detached.verify(bytes, sig, bs58.decode(active.address)))
     throw Error("Signature mismatch.");
   return sig;
@@ -407,7 +462,13 @@ export function signOut() {
   $("walletLabel").textContent = "Wallet · Sign in";
 }
 
-export async function approveEntry({ quoteId, blockhash }) {
+export async function approveEntry({
+  quoteId,
+  blockhash,
+  lamports,
+  until,
+  serverNow,
+}) {
   if (!vault || !active?.provider) throw Error("External wallet required.");
   const bytes = payment(active.address, vault, blockhash, quoteId, true);
   const tx = Transaction.from(
@@ -415,13 +476,34 @@ export async function approveEntry({ quoteId, blockhash }) {
   );
   if (encode(tx.serializeMessage()) !== encode(bytes))
     throw Error("Wallet message mismatch.");
-  if (
-    !confirm(
-      "Confirm entry\nPay 0.1 SOL for one life + 0.000015 SOL in fees.\nTotal 0.100015 SOL. If eliminated you lose the stake. Leaving alive refunds 0.1 SOL.\nOperator-controlled escrow\n" +
-        vault +
-        "\nContinue to wallet approval?",
-    )
-  )
-    throw Error("Entry cancelled.");
+  const account = active;
+  displayBalance(account, lamports);
+  $("entryFunds").textContent =
+    account.balance === undefined ? "—" : format(account.balance) + unit;
+  $("entryVault").textContent = vault;
+  const dialog = $("entryReview");
+  const lifetime = Number.isFinite(until - serverNow)
+    ? Math.min(40000, until - serverNow - 3000)
+    : 38000;
+  const deadline = performance.now() + lifetime;
+  const accepted = await new Promise((resolve) => {
+    dialog.returnValue = "cancel";
+    const tick = () => {
+      const seconds = Math.ceil((deadline - performance.now()) / 1000);
+      $("entryTime").textContent = seconds + "s";
+      if (seconds <= 0) dialog.close("expired");
+    };
+    const timer = setInterval(tick, 250);
+    dialog.onclose = () => {
+      clearInterval(timer);
+      resolve(dialog.returnValue);
+    };
+    dialog.showModal();
+    tick();
+  });
+  if (accepted === "expired" || performance.now() >= deadline)
+    throw Error("Entry expired. Press Play to try again.");
+  if (accepted !== "approve") throw Error("Entry cancelled.");
+  if (account !== active) throw Error("Wallet changed. Sign in again.");
   return encode(await signTransfer(tx, bytes));
 }

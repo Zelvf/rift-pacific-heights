@@ -161,6 +161,7 @@ import {
   signOut,
   walletPanel,
   refreshBalance,
+  setBalanceReader,
   approveEntry,
 } from "./wallet.js";
 const vault = document.documentElement.dataset.escrow;
@@ -181,6 +182,25 @@ const ws = new WebSocket(
 const send = (type, data = {}) => {
   if (ws.readyState === 1) ws.send(JSON.stringify({ type, ...data }));
 };
+let balanceRequest = 0,
+  balanceReply;
+function readBalance(address) {
+  return new Promise((resolve, reject) => {
+    const request = ++balanceRequest;
+    const timeout = setTimeout(() => finish(null), 10500);
+    const finish = (m) => {
+      if (m && (m.balanceId !== request || m.owner !== address)) return;
+      clearTimeout(timeout);
+      if (balanceReply === finish) balanceReply = null;
+      if (Number.isSafeInteger(m?.lamports) && m.lamports >= 0)
+        resolve(m.lamports);
+      else reject(Error("Balance unavailable"));
+    };
+    balanceReply?.(null);
+    balanceReply = finish;
+    send("playerBalance", { request });
+  });
+}
 let id,
   key,
   pub,
@@ -530,6 +550,8 @@ function end() {
 }
 ws.onclose = () => {
   authReply?.(null);
+  balanceReply?.(null);
+  if ($("entryReview").open) $("entryReview").close("cancel");
   fallback();
   id = null;
   end();
@@ -538,6 +560,11 @@ ws.onclose = () => {
 };
 ws.onmessage = async (e) => {
   let m = JSON.parse(e.data);
+  if (m.id && vault && m.walletBalance) setBalanceReader(readBalance);
+  if (m.balanceId !== undefined) {
+    balanceReply?.(m);
+    return;
+  }
   if (m.id) authVersion = m.authVersion || 1;
   if (m.nonce) {
     nonce = m.nonce;
@@ -707,7 +734,10 @@ ws.onmessage = async (e) => {
   }
   if (vault && m.quoteId && paying) {
     try {
+      notice("Review your entry");
       const signature = await approveEntry(m);
+      if (ws.readyState !== 1)
+        throw Error("Connection closed. Reload to reconnect.");
       send("pay", { signature });
       notice("Waiting for Solana finalization…");
     } catch (e) {

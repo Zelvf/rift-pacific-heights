@@ -790,6 +790,23 @@ header {position:sticky;top:0;z-index:8;flex-shrink:0;flex-wrap:wrap;background:
 @media(max-width:760px){#campaigns.open{z-index:9}#lobby:has(#campaigns.open) header{z-index:10;background:transparent;pointer-events:none;border:0}#lobby:has(#campaigns.open) header>*:not(#wallet){visibility:hidden}#wallet{pointer-events:auto}#campaigns.open{padding-top:94px;scroll-padding-top:94px}}
 #panel.waiting :is(#transfer,#reviewBox,#switchAccount){display:none}
 #panel.waiting::before{content:"Leave the waiting room to send SOL or switch accounts.";display:block;color:#ffad51}
+#entryReview{width:min(444px,94vw);padding:0;border:1px solid #42535c;border-top:3px solid #ffa441;background:linear-gradient(135deg,#17272e,#0b1419 65%);box-shadow:0 20px 80px #000b}
+#entryReview::backdrop{background:#02080bd6;backdrop-filter:blur(4px)}
+#entryReview form{padding:clamp(16px,4vw,26px)}
+#entryReview h2{font:italic 1000 clamp(30px,6vw,40px)/1 Arial;letter-spacing:-1.7px;text-transform:uppercase;margin:12px 0 18px}
+#entryReview small,#entryReview section,#entryReview footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#entryTime{border:1px solid #ffae4d66;padding:4px 8px;letter-spacing:0}
+#entryReview section{padding:5px 0;color:#b6c6cd}
+#entryReview b{font:700 14px monospace;color:white}
+#entryReview .total{border-top:1px solid #ffffff30;padding-top:14px;margin-top:8px;color:white;font-weight:bold}
+#entryReview .total b{color:#ffad51;font-size:19px}
+#entryReview p{font:14px/1.48 Arial;color:#c9d3d7;margin:14px 0}
+#entryReview summary{color:#ffc078;font:12px monospace;cursor:pointer}
+#entryReview code{font-size:12px}
+#entryReview footer{margin-top:18px;padding:14px 0 0}
+#entryReview button{font:bold 12px monospace;letter-spacing:.6px;min-height:48px;padding:10px 5px}
+#entryReview button:first-child{width:40%}
+#approveEntry{background:#ffa43f;color:#111b20;border:0;clip-path:polygon(0 0,100% 0,100% 76%,94% 100%,0 100%)}
 </style>
   <section id="lobby">
     <header>
@@ -922,6 +939,19 @@ header {position:sticky;top:0;z-index:8;flex-shrink:0;flex-wrap:wrap;background:
     </p>
     <button id="done">Done</button>
   </dialog>
+<dialog id="entryReview" aria-labelledby="entryTitle">
+ <form method="dialog">
+  <small>Pacific Heights &nbsp; / &nbsp; PvP <span id="entryTime"></span></small>
+  <h2 id="entryTitle">Confirm entry</h2>
+  <section>Wallet balance <b id="entryFunds"></b></section>
+  <section>One life <b>0.1 SOL</b></section>
+  <section>Network fees <b>0.000015 SOL</b></section>
+  <section class="total">Total <b>0.100015 SOL</b></section>
+  <p>Earn 0.1 SOL per kill. Leave alive to get your stake back. If you die, you lose your stake. Fees are nonrefundable.</p>
+  <details><summary>Operator-controlled escrow address</summary><code id="entryVault"></code></details>
+  <footer><button value="cancel" autofocus>Cancel</button><button value="approve" id="approveEntry">Continue to wallet ↗</button></footer>
+ </form>
+</dialog>
 <dialog id="accounts">
  <small>PvP / Devnet only</small><h2>Sign in with a wallet</h2>
  <p>Approve a sign-in message in your wallet. No transaction or private key entry is required. Use a dedicated devnet wallet.</p>

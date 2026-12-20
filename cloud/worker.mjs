@@ -116,6 +116,7 @@ export class CityRoom extends DurableObject {
     send(p, {
       nonce: p.nonce,
       authVersion: 2,
+      walletBalance: !!bank,
       id: p.id,
       face: p.face,
       color: p.color,
@@ -153,6 +154,36 @@ export class CityRoom extends DurableObject {
       }
       if (!m || typeof m !== "object") return;
       const arena = this.arena;
+      if (
+        bank &&
+        m.type === "playerBalance" &&
+        p.identity &&
+        !p.room &&
+        Number.isSafeInteger(m.request)
+      ) {
+        const owner = p.identity;
+        if (
+          !p.balanceRead ||
+          p.balanceRead.owner !== owner ||
+          p.balanceRead.until < Date.now()
+        ) {
+          if (p.balanceLimit > Date.now())
+            return send(p, { balanceId: m.request, owner, lamports: null });
+          p.balanceLimit = Date.now() + 800;
+          p.balanceRead = {
+            owner,
+            until: Date.now() + 2500,
+            value: bank
+              .check()
+              .then(() => bank.playerBalance(owner))
+              .catch(() => null),
+          };
+        }
+        const lamports = await p.balanceRead.value;
+        if (p.identity === owner)
+          send(p, { balanceId: m.request, owner, lamports });
+        return;
+      }
       if (p.pending) return;
       if (m.type === "challenge" && !p.room && !p.ticket) {
         if (
@@ -243,7 +274,13 @@ export class CityRoom extends DurableObject {
                 .replace(/[^a-zA-Z0-9_-]/g, "")
                 .slice(0, 14) || "Scout";
             p.quote = await bank.quote(p.identity);
-            send(p, { quoteId: p.quote.id, blockhash: p.quote.blockhash });
+            send(p, {
+              quoteId: p.quote.id,
+              blockhash: p.quote.blockhash,
+              lamports: p.quote.balance,
+              until: p.quote.until,
+              serverNow: Date.now(),
+            });
           } else {
             const q = p.quote;
             p.quote = null;

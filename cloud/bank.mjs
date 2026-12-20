@@ -210,13 +210,19 @@ export class Bank {
     if (this.rows("SELECT 1 FROM stakes WHERE state='review' LIMIT 1").length)
       throw Error("Settlement review pending");
   }
+  async playerBalance(owner) {
+    const n = (
+      await this.rpc("getBalance", [owner, { commitment: "confirmed" }])
+    ).value;
+    if (!Number.isSafeInteger(n) || n < 0) throw Error("Balance unavailable");
+    return n;
+  }
   async quote(owner, id = crypto.randomUUID(), entry = true) {
+    let balance;
     if (entry) {
       await this.ready();
-      const balance = (
-        await this.rpc("getBalance", [owner, { commitment: "confirmed" }])
-      ).value;
-      if (!Number.isSafeInteger(balance) || balance < STAKE + 3 * RESERVE)
+      balance = await this.playerBalance(owner);
+      if (balance < STAKE + 3 * RESERVE)
         throw Error("Insufficient SOL for stake and fees.");
     } else await this.check();
     const { blockhash, lastValidBlockHeight: expiry } = (
@@ -237,7 +243,15 @@ export class Bank {
     ).value;
     if (fee !== (entry ? 2 : 1) * RESERVE || !Number.isSafeInteger(expiry))
       throw Error("Fee changed. Entry paused.");
-    return { id, owner, blockhash, expiry, msg, until: Date.now() + 45000 };
+    return {
+      id,
+      owner,
+      balance,
+      blockhash,
+      expiry,
+      msg,
+      until: Date.now() + 45000,
+    };
   }
   async sign(msg) {
     return new Uint8Array(

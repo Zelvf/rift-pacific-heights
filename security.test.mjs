@@ -204,3 +204,20 @@ test("alarm backoff persists after RPC errors", async () => {
   assert.equal(alarms.length, 2);
   assert(alarms[1] > alarms[0]);
 });
+
+test("balance reader preserves zero and the exact quote balance, never substitutes failed reads", async () => {
+  const { bank, alice } = fixture();
+  const owner = address(alice),
+    rpc = bank.rpc;
+  let amount = 0;
+  bank.rpc = async (method, params) => {
+    if (method === "getBalance" && params[0] === owner)
+      return { value: amount };
+    return rpc(method, params);
+  };
+  assert.equal(await bank.playerBalance(owner), 0);
+  amount = 200000000;
+  assert.equal((await bank.quote(owner)).balance, amount);
+  for (amount of [null, undefined, -1, 1.5, "0"])
+    await assert.rejects(bank.playerBalance(owner), /unavailable/);
+});
