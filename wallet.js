@@ -234,8 +234,16 @@ export async function refreshBalance() {
       )
         throw Error("switched");
       let n;
-      if (vault && readBalance) n = await readBalance(account.address);
-      else {
+      if (vault && readBalance) {
+        try {
+          n = await readBalance(account.address);
+        } catch {
+          // A fast account switch can fall inside the server's 800 ms limit.
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          if (active !== account) return;
+          n = await readBalance(account.address);
+        }
+      } else {
         await check();
         n = (
           await rpc("getBalance", [
