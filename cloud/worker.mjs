@@ -1,5 +1,5 @@
 import { Bank } from "./bank.mjs";
-import bs58 from "bs58";
+import { verifyLogin } from "./auth.mjs";
 import { DurableObject } from "cloudflare:workers";
 import { createArena, applyInput } from "../arena.mjs";
 export default {
@@ -75,6 +75,7 @@ export class CityRoom extends DurableObject {
           await bank.ready();
         } catch (e) {
           status = [
+            "Entry paused",
             "Escrow reserve below minimum",
             "Solana RPC unavailable",
             "Solana request failed",
@@ -111,6 +112,7 @@ export class CityRoom extends DurableObject {
     };
     this.players.add(p);
     p.nonce = crypto.randomUUID();
+    p.nonceTime = Date.now();
     send(p, {
       nonce: p.nonce,
       id: p.id,
@@ -141,6 +143,7 @@ export class CityRoom extends DurableObject {
         drop();
         return;
       }
+      if (!this.players.has(p)) return;
       let m;
       try {
         m = JSON.parse(event.data);
@@ -150,6 +153,14 @@ export class CityRoom extends DurableObject {
       if (!m || typeof m !== "object") return;
       const arena = this.arena;
       if (p.pending) return;
+      if (m.type === "challenge" && !p.room && !p.ticket) {
+        if (Date.now() - p.nonceTime > 180000) {
+          p.nonce = crypto.randomUUID();
+          p.nonceTime = Date.now();
+          send(p, { nonce: p.nonce });
+        }
+        return;
+      }
       if (bank && (p.room || p.ticket) && !["input", "leave"].includes(m.type))
         return;
       if (bank && m.type === "balance") {
@@ -168,33 +179,15 @@ export class CityRoom extends DurableObject {
         p.pending = true;
         p.identity = null;
         p.quote = null;
-        let ok = false;
         const old = p.nonce;
+        const valid = Date.now() - p.nonceTime < 300000;
         p.nonce = crypto.randomUUID();
-        try {
-          const text =
-            site +
-            " requests a PvP sign-in.\nWallet: " +
-            m.address +
-            "\nThis does not authorize a transaction.\nNonce: " +
-            old;
-          const pub = await crypto.subtle.importKey(
-            "raw",
-            bs58.decode(m.address),
-            "Ed25519",
-            false,
-            ["verify"],
-          );
-          ok = await crypto.subtle.verify(
-            "Ed25519",
-            pub,
-            bs58.decode(m.signature),
-            new TextEncoder().encode(text),
-          );
-          if (ok) p.identity = m.address;
-        } catch (e) {
-          console.error(e.name);
-        }
+        p.nonceTime = Date.now();
+        const ok =
+          valid &&
+          m.address !== bank?.address &&
+          (await verifyLogin(site, old, m.address, m.signature));
+        if (ok) p.identity = m.address;
         p.pending = false;
         send(p, { login: ok, nonce: p.nonce });
         return;
@@ -215,7 +208,9 @@ export class CityRoom extends DurableObject {
         if (p.ticket || arena.queue.includes(p)) return;
         p.pending = true;
         try {
+          bank.assertOpen();
           if (m.type === "offer") {
+            p.quote = null;
             if (p.cool > Date.now())
               throw Error("Please wait before retrying.");
             p.cool = Date.now() + 5000;
@@ -232,7 +227,11 @@ export class CityRoom extends DurableObject {
             if (!q || q.owner !== p.identity || bank.locks.size >= 16)
               throw Error("Request a fresh entry.");
             p.pub = p.identity;
-            p.ticket = await bank.accept(q, m.signature);
+            p.ticket = await bank.accept(
+              q,
+              m.signature,
+              () => this.players.has(p) && ws.readyState === 1,
+            );
             if (!this.players.has(p) || ws.readyState !== 1)
               return arena.leave(p);
             arena.enqueue(p);
@@ -299,7 +298,15 @@ export class CityRoom extends DurableObject {
             player.tokens = 100;
             if (!player.room)
               send(player, {
-                history: bank?.history(player.identity),
+                history:
+                  bank &&
+                  player.identity &&
+                  (!(player.nextHistory > now) ||
+                    player.lastIdentity !== player.identity)
+                    ? ((player.nextHistory = now + 5000),
+                      (player.lastIdentity = player.identity),
+                      bank.history(player.identity))
+                    : undefined,
                 queue: this.arena.queue.map((q) => q.name),
                 active: this.arena.live?.players.length || 0,
                 limit: 16,

@@ -13,6 +13,7 @@
     "prestream": "npm run build",
     "mainnet:build": "node cloud/build.mjs --paid",
     "mainnet:deploy": "npm run mainnet:build && wrangler deploy --config wrangler.mainnet.jsonc",
+    "test:security": "node --test security.test.mjs",
     "test:stake": "node stake-test.mjs",
     "cloud:build": "node cloud/build.mjs",
     "cloud:dev": "npm run cloud:build && wrangler dev --port 8787",
@@ -22,6 +23,7 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@noble/curves": "1.9.7",
     "@epicgames-ps/lib-pixelstreamingfrontend-ue5.7": "^0.3.4",
     "@epicgames-ps/lib-pixelstreamingsignalling-ue5.7": "^0.5.1",
     "@solana/web3.js": "^3.2.1",

@@ -292,6 +292,7 @@ $("invite").onclick = (e) => {
   invite();
 };
 function chooseAccount() {
+  if (vault || free) send("challenge");
   if (!choice)
     choice = new Promise((resolve) => {
       $("accounts").onclose = () => {

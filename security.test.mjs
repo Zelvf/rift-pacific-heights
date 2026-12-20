@@ -1,0 +1,206 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { Bank } from "./cloud/bank.mjs";
+import { verifyLogin } from "./cloud/auth.mjs";
+import { MAINNET, STAKE, RESERVE, payment, encode, decode } from "./stake.mjs";
+import bs58 from "bs58";
+import nacl from "tweetnacl";
+const wallet = () => nacl.sign.keyPair();
+const address = (k) => bs58.encode(k.publicKey);
+function fixture() {
+  const db = new DatabaseSync(":memory:");
+  const alarms = [];
+  const ctx = {
+    storage: {
+      sql: { exec: (q, ...args) => db.prepare(q).all(...args) },
+      setAlarm: (t) => alarms.push(t),
+    },
+  };
+  const alice = wallet(),
+    bob = wallet(),
+    vault = wallet();
+  const env = {
+    ESCROW_ADDRESS: address(vault),
+    ESCROW_KEY: bs58.encode(vault.secretKey),
+    SOLANA_RPC: "https://example.invalid",
+    ENTRIES_OPEN: "1",
+  };
+  const bank = new Bank(ctx, env);
+  const calls = [];
+  const hash = address(wallet());
+  bank.rpc = async (method, params) => {
+    calls.push([method, params]);
+    switch (method) {
+      case "getGenesisHash":
+        return MAINNET;
+      case "getBalance":
+        return { value: 1e9 };
+      case "getLatestBlockhash":
+        return { value: { blockhash: hash, lastValidBlockHeight: 320 } };
+      case "getFeeForMessage":
+        return { value: decode(params[0])[0] * RESERVE };
+      case "simulateTransaction":
+        return { value: { err: null } };
+      case "getBlockHeight":
+        return 100;
+      case "getSignatureStatuses":
+        return { value: params[0].map(() => null) };
+      case "sendTransaction":
+        return "";
+      default:
+        throw Error(method);
+    }
+  };
+  const hold = (owner, id = crypto.randomUUID()) => {
+    bank.sql.exec(
+      "INSERT INTO stakes(id,vault,owner,state,created) VALUES(?,?,?,'held',1)",
+      id,
+      bank.address,
+      address(owner),
+    );
+    return { id };
+  };
+  return { bank, env, ctx, alice, bob, calls, alarms, hold };
+}
+test("login verifies the signer, origin and single challenge", async () => {
+  const k = wallet(),
+    a = address(k),
+    site = "https://example.invalid",
+    nonce = crypto.randomUUID();
+  const data = new TextEncoder().encode(
+    site +
+      " requests a PvP sign-in.\nWallet: " +
+      a +
+      "\nThis does not authorize a transaction.\nNonce: " +
+      nonce,
+  );
+  const sig = bs58.encode(nacl.sign.detached(data, k.secretKey));
+  assert(await verifyLogin(site, nonce, a, sig));
+  for (const args of [
+    [site, nonce + "0", a, sig],
+    [site + "/", nonce, a, sig],
+    [site, nonce, address(wallet()), sig],
+    [site, nonce, "", sig],
+    [site, nonce, a, null],
+  ])
+    assert.equal(await verifyLogin(...args), false);
+});
+test("missing or paused gate stops new quotes and previously issued offers", async () => {
+  const { bank, env, alice } = fixture();
+  const q = await bank.quote(address(alice));
+  delete env.ENTRIES_OPEN;
+  await assert.rejects(bank.quote(address(alice)), /paused/);
+  await assert.rejects(bank.accept(q, ""), /paused/);
+});
+test("wrong chain, missing reserve or fee mismatch fails closed", async () => {
+  const { bank, alice } = fixture(),
+    rpc = bank.rpc;
+  for (const [method, result, pattern] of [
+    ["getGenesisHash", "other", /Chain/],
+    ["getBalance", { value: 0 }, /reserve/],
+    ["getFeeForMessage", { value: 123 }, /Fee/],
+  ]) {
+    bank.rpc = async (m, p) => (m === method ? result : rpc(m, p));
+    await assert.rejects(bank.quote(address(alice)), pattern);
+  }
+});
+test("invalid, expired, changed and disconnected entries create no journal row", async () => {
+  const { bank, alice, bob, calls } = fixture();
+  const q = await bank.quote(address(alice));
+  const sig = encode(nacl.sign.detached(q.msg, alice.secretKey));
+  await assert.rejects(bank.accept({ ...q, until: 0 }, sig));
+  await assert.rejects(
+    bank.accept(
+      { ...q, msg: payment(q.owner, address(bob), q.blockhash, q.id, true) },
+      sig,
+    ),
+  );
+  await assert.rejects(
+    bank.accept(q, encode(nacl.sign.detached(q.msg, bob.secretKey))),
+  );
+  await assert.rejects(bank.accept(q, sig, () => false));
+  assert.equal(bank.history(q.owner).length, 0);
+  assert.equal(bank.locks.size, 0);
+  const preview = calls.find(([method]) => method === "simulateTransaction")[1];
+  assert(
+    decode(preview[0])
+      .slice(1, 129)
+      .every((n) => n === 0),
+  );
+  assert(!calls.some(([method]) => method === "sendTransaction"));
+});
+test("only held players receive kills and duplicate decisions cannot redirect funds", () => {
+  const { bank, hold, alice, bob } = fixture();
+  const ticket = hold(alice);
+  hold(bob);
+  bank.award(ticket, address(bob), "Elimination");
+  bank.award(ticket, address(alice), "Queue refund");
+  assert.equal(bank.history(address(alice))[0].to, address(bob));
+});
+test("unqualified recipient and malformed refund both resolve to owner", () => {
+  for (const reason of ["Elimination", "Queue refund"]) {
+    const { bank, hold, alice, bob } = fixture();
+    bank.award(hold(alice), address(bob), reason);
+    assert.equal(bank.history(address(alice))[0].to, address(alice));
+  }
+});
+test("restart recovers a held ticket and pause allows refunds to proceed", async () => {
+  const { bank, hold, alice, ctx, env } = fixture();
+  hold(alice);
+  delete env.ENTRIES_OPEN;
+  const next = new Bank(ctx, env);
+  next.rpc = bank.rpc;
+  await next.settle();
+  const r = next.history(address(alice))[0];
+  assert.equal(r.reason, "Restart refund");
+  assert.equal(r.state, "sending");
+  assert.equal(r.to, address(alice));
+});
+test("outage retries keep the exact signed transaction, expiry leads to review", async () => {
+  const { bank, alice, hold, calls } = fixture();
+  bank.award(hold(alice), address(alice), "Queue refund");
+  await bank.settle();
+  await bank.settle();
+  await bank.settle();
+  const sends = calls.filter(([m]) => m === "sendTransaction");
+  assert.equal(sends.length, 2);
+  assert.equal(sends[0][1][0], sends[1][1][0]);
+  const rpc = bank.rpc;
+  bank.rpc = async (m, p) => (m === "getBlockHeight" ? 400 : rpc(m, p));
+  await bank.settle();
+  await bank.settle();
+  assert.equal(bank.history(address(alice))[0].state, "review");
+  assert.equal(calls.filter(([m]) => m === "sendTransaction").length, 2);
+  await assert.rejects(bank.ready(), /review/);
+});
+test("finalized receipt must match the exact wire bytes, fee and credit", async () => {
+  const { bank } = fixture();
+  const record = { entry: "signature", raw: "recorded" };
+  const tx = {
+    transaction: ["recorded", "base64"],
+    meta: {
+      err: null,
+      fee: 2 * RESERVE,
+      preBalances: [0, 100],
+      postBalances: [0, STAKE + RESERVE + 100],
+    },
+  };
+  bank.rpc = async () => tx;
+  assert.equal(await bank.confirmRecord(record), true);
+  tx.meta.postBalances[1]--;
+  assert.equal(await bank.confirmRecord(record), false);
+  tx.meta.postBalances[1]++;
+  tx.transaction[0] = "different";
+  assert.equal(await bank.confirmRecord(record), false);
+});
+test("alarm backoff persists after RPC errors", async () => {
+  const { bank, alarms } = fixture();
+  bank.settle = async () => {
+    throw Error("offline");
+  };
+  await bank.alarm();
+  await bank.alarm();
+  assert.equal(alarms.length, 2);
+  assert(alarms[1] > alarms[0]);
+});

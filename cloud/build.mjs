@@ -5,6 +5,20 @@ const paid = process.argv.includes("--paid");
 const dir = paid ? "dist-paid" : "dist";
 await fs.mkdir(dir, { recursive: true });
 const names = ["campaigns", "face", "face1", "face2", "face3", "block"];
+const allowed = new Set([
+  "index.html",
+  "game.js",
+  "_headers",
+  "icon.svg",
+  ...names.map((name) => name + ".webp"),
+]);
+if (
+  (await fs.lstat(dir)).isSymbolicLink() ||
+  (await fs.readdir(dir, { withFileTypes: true })).some(
+    (f) => !f.isFile() || !allowed.has(f.name),
+  )
+)
+  throw Error("Unexpected file in public build directory");
 let html = (await fs.readFile("public/index.html", "utf8"))
   .replace('<html lang="en">', '<html lang="en" data-free="1">')
   .replace(
@@ -48,8 +62,9 @@ await fs.writeFile(
   dir + "/_headers",
   `/*
   X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
   Referrer-Policy: no-referrer
-  Content-Security-Policy: default-src 'self'; connect-src 'self' wss: ${paid ? "https://api.mainnet-beta.solana.com" : "https://api.devnet.solana.com"}; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'
+  Content-Security-Policy: default-src 'self'; connect-src 'self' ${paid && process.env.PVP_WSS_ORIGIN ? new URL(process.env.PVP_WSS_ORIGIN).origin : "wss:"} ${paid ? "https://api.mainnet-beta.solana.com" : "https://api.devnet.solana.com"}; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'
   Permissions-Policy: microphone=(), camera=(), geolocation=()
 `,
 );

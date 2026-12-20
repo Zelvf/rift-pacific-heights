@@ -338,10 +338,13 @@ export async function signTransfer(tx, bytes) {
     return new Uint8Array(
       await crypto.subtle.sign("Ed25519", active.signer, bytes),
     );
+  const account = active;
   const provider = active.provider;
   if (provider.publicKey?.toString() !== active.address)
     throw Error("Wallet changed. Sign in again.");
   const approved = await provider.signTransaction(tx);
+  if (active !== account || provider.publicKey?.toString() !== account.address)
+    throw Error("Wallet changed during approval");
   const sig = new Uint8Array(approved.signature);
   if (!nacl.sign.detached.verify(bytes, sig, bs58.decode(active.address)))
     throw Error("Signature mismatch.");
@@ -370,6 +373,8 @@ export async function signIn(type, challenge) {
     challenge;
   const bytes = new TextEncoder().encode(text);
   const response = await provider.signMessage(bytes, "utf8");
+  if (provider.publicKey?.toString() !== address)
+    throw Error("Wallet changed during sign-in");
   const sig = Uint8Array.from(response.signature ?? response);
   if (!nacl.sign.detached.verify(bytes, sig, bs58.decode(address)))
     throw Error("Signature mismatch.");

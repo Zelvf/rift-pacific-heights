@@ -27,7 +27,7 @@ export class Bank {
     this.sql = ctx.storage.sql;
     this.env = env;
     this.address = env.ESCROW_ADDRESS;
-    this.rpcURL = env.SOLANA_RPC || "https://api.mainnet-beta.solana.com";
+    this.rpcURL = env.SOLANA_RPC || "";
     this.chain = env.VALIDATOR_GENESIS || MAINNET;
     if (
       this.chain !== MAINNET
@@ -46,9 +46,37 @@ export class Bank {
     this.sql.exec(
       "UPDATE stakes SET state='queued',recipient=owner,reason='Restart refund' WHERE state='held'",
     );
+    this.sql.exec(
+      "CREATE INDEX IF NOT EXISTS stake_owner ON stakes(owner,created)",
+    );
+    this.sql.exec(
+      "CREATE INDEX IF NOT EXISTS stake_recipient ON stakes(recipient,created)",
+    );
+    this.sql.exec(
+      "CREATE INDEX IF NOT EXISTS stake_state ON stakes(state,created)",
+    );
     this.waiters = new Map();
     this.locks = new Set();
+    this.nextWake = 0;
     this.award = (ticket, to, reason) => {
+      // Only another active paid participant can win. Refunds are owner-only.
+      const row = this.rows(
+        "SELECT owner FROM stakes WHERE id=? AND state='held'",
+        ticket.id,
+      )[0];
+      if (!row) return;
+      if (reason === "Elimination") {
+        if (
+          to === row.owner ||
+          !this.rows(
+            "SELECT 1 FROM stakes WHERE owner=? AND state='held' LIMIT 1",
+            to,
+          ).length
+        ) {
+          to = row.owner;
+          reason = "Invalid award refund";
+        }
+      } else to = row.owner;
       this.sql.exec(
         "UPDATE stakes SET state='queued',recipient=?,reason=? WHERE id=? AND state='held'",
         to,
@@ -62,17 +90,28 @@ export class Bank {
   rows(q, ...args) {
     return [...this.sql.exec(q, ...args)];
   }
+  async schedule(ms) {
+    const when = Date.now() + ms;
+    if (this.nextWake > Date.now() && this.nextWake <= when) return;
+    this.nextWake = when;
+    try {
+      await this.storage.setAlarm(when);
+    } catch (e) {
+      this.nextWake = 0;
+      throw e;
+    }
+  }
   async wake() {
     if (
       this.rows(
         "SELECT 1 FROM stakes WHERE state IN ('checking','queued','sending') LIMIT 1",
       ).length
     )
-      await this.storage.setAlarm(Date.now() + 1200);
+      await this.schedule(1200);
     else if (
       this.rows("SELECT 1 FROM stakes WHERE state='held' LIMIT 1").length
     )
-      await this.storage.setAlarm(Date.now() + 30000);
+      await this.schedule(30000);
   }
   async rpc(method, params = []) {
     try {
@@ -94,6 +133,7 @@ export class Bank {
   async request(method, params) {
     const res = await fetch(this.rpcURL, {
       method: "POST",
+      redirect: "manual",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
       signal: AbortSignal.timeout(8000),
@@ -150,7 +190,11 @@ export class Bank {
       this.signer = key;
     }
   }
+  assertOpen() {
+    if (this.env.ENTRIES_OPEN !== "1") throw Error("Entry paused");
+  }
   async ready() {
+    this.assertOpen();
     await this.check();
     const balance = (
       await this.rpc("getBalance", [this.address, { commitment: "finalized" }])
@@ -160,7 +204,7 @@ export class Bank {
     )[0].n;
     if (
       !Number.isSafeInteger(balance) ||
-      balance < 2000000 + obligations * STAKE
+      balance < 2000000 + obligations * (STAKE + RESERVE)
     )
       throw Error("Escrow reserve below minimum");
     if (this.rows("SELECT 1 FROM stakes WHERE state='review' LIMIT 1").length)
@@ -200,7 +244,8 @@ export class Bank {
       await crypto.subtle.sign("Ed25519", this.signer, msg),
     );
   }
-  async accept(q, signature) {
+  async accept(q, signature, connected = () => true) {
+    this.assertOpen();
     if (
       !q ||
       Date.now() > q.until ||
@@ -213,17 +258,32 @@ export class Bank {
       throw Error("Entry expired or already in progress");
     this.locks.add(q.owner);
     try {
+      if (
+        typeof signature !== "string" ||
+        signature.length !== 88 ||
+        q.owner === this.address
+      )
+        throw Error("Invalid entry signature");
+      const expected = payment(q.owner, this.address, q.blockhash, q.id, true);
+      if (encode(expected) !== encode(q.msg))
+        throw Error("Entry quote mismatch");
       const sig = decode(signature);
       if (!(await verify(q.owner, sig, q.msg)))
         throw Error("Invalid entry signature");
-      const raw = encode(wire(q.msg, sig, await this.sign(q.msg)));
+      await this.ready();
+      const preview = encode(
+        wire(expected, new Uint8Array(64), new Uint8Array(64)),
+      );
       const entry = bs58.encode(sig);
       const simulation = await this.rpc("simulateTransaction", [
-        raw,
-        { encoding: "base64", sigVerify: true, commitment: "confirmed" },
+        preview,
+        { encoding: "base64", sigVerify: false, commitment: "confirmed" },
       ]);
       if (simulation.value.err !== null)
         throw Error("Entry simulation failed. Check your balance and retry.");
+      const raw = encode(wire(expected, sig, await this.sign(expected)));
+      this.assertOpen();
+      if (!connected() || Date.now() > q.until) throw Error("Entry expired");
       this.sql.exec(
         "INSERT INTO stakes(id,vault,owner,state,entry,raw,expiry,created) VALUES(?,?,?,'checking',?,?,?,?)",
         q.id,
@@ -265,21 +325,45 @@ export class Bank {
     );
   }
   async alarm() {
+    this.nextWake = 0;
     try {
       await this.settle();
       this.backoff = 0;
     } catch {
       // Persist the retry even when the provider outage outlasts platform retries.
       this.backoff = Math.min(60000, (this.backoff || 2500) * 2);
-      await this.storage.setAlarm(Date.now() + this.backoff);
+      await this.schedule(this.backoff);
     }
+  }
+  async confirmRecord(r) {
+    const tx = await this.rpc("getTransaction", [
+      r.payout || r.entry,
+      {
+        commitment: "finalized",
+        encoding: "base64",
+        maxSupportedTransactionVersion: 0,
+      },
+    ]);
+    if (!tx) return null;
+    const meta = tx.meta,
+      credit = r.payout ? STAKE : STAKE + RESERVE;
+    return (
+      tx.transaction?.[0] === r.raw &&
+      tx.transaction?.[1] === "base64" &&
+      meta?.err === null &&
+      meta.fee === (r.payout ? 1 : 2) * RESERVE &&
+      [meta.preBalances?.[1], meta.postBalances?.[1]].every(
+        Number.isSafeInteger,
+      ) &&
+      meta.postBalances[1] - meta.preBalances[1] === credit
+    );
   }
   async settle() {
     const rows = this.rows(
-      "SELECT * FROM stakes WHERE state IN ('checking','sending','queued') ORDER BY created LIMIT 32",
+      "SELECT * FROM stakes WHERE state IN ('checking','sending','queued') ORDER BY created LIMIT 12",
     );
     if (!rows.length) return this.wake();
-    await this.storage.setAlarm(Date.now() + 8000);
+    await this.schedule(60000);
     await this.check();
     const pending = rows.filter((r) => r.raw);
     const height = await this.rpc("getBlockHeight", [
@@ -293,21 +377,31 @@ export class Bank {
           ])
         ).value
       : [];
+    if (
+      !Number.isSafeInteger(height) ||
+      !Array.isArray(statuses) ||
+      statuses.length !== pending.length
+    )
+      throw Error("Incomplete RPC result");
     for (const [i, r] of pending.entries()) {
       const s = statuses[i];
       if (s?.confirmationStatus === "finalized" || (!s && height > r.expiry)) {
-        const ok = s?.confirmationStatus === "finalized" && s.err === null;
+        const reported =
+          s?.confirmationStatus === "finalized" && s.err === null;
+        const ok = reported ? await this.confirmRecord(r) : false;
+        if (reported && ok === null && height <= r.expiry + 32) continue;
         const waiter = this.waiters.get(r.id);
         // Missing or ambiguous results must never trigger a second transfer.
         const state = ok
           ? r.payout
             ? "paid"
             : "held"
-          : !s || r.payout
+          : reported || !s || r.payout
             ? "review"
             : "failed";
         this.sql.exec(
-          "UPDATE stakes SET state=?,raw=NULL WHERE id=?",
+          "UPDATE stakes SET state=?,raw=CASE WHEN ?='review' THEN raw ELSE NULL END WHERE id=? AND state IN ('checking','sending')",
+          state,
           state,
           r.id,
         );
@@ -325,6 +419,17 @@ export class Bank {
       }
     }
     for (const r of rows.filter((r) => r.state === "queued").slice(0, 4)) {
+      if (
+        !r.recipient ||
+        r.recipient === this.address ||
+        (r.reason !== "Elimination" && r.recipient !== r.owner)
+      ) {
+        this.sql.exec(
+          "UPDATE stakes SET state='review' WHERE id=? AND state='queued'",
+          r.id,
+        );
+        continue;
+      }
       const q = await this.quote(r.recipient, r.id, false);
       const sig = await this.sign(q.msg);
       this.sql.exec(
