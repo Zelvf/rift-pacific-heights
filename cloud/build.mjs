@@ -32,7 +32,7 @@ let html = (await fs.readFile("public/index.html", "utf8"))
   .replace(/<a\s+id="view"[\s\S]*?<\/a\s*>/, '<a id="view" hidden></a>')
   .replace("<title>", '<link rel="icon" href="/icon.svg"><title>')
   .replace("SOLANA DEVNET", "FREE PLAY")
-  .replace(/5 SOL\s*<small>DEVNET<\/small>/, "SOON")
+  .replace(/5 SOL\s*<small>DEVNET<\/small>/, paid ? "5 SOL" : "SOON")
   .replaceAll("campaigns.png", "campaigns.webp");
 if (paid) {
   const vault = JSON.parse(await fs.readFile("wrangler.mainnet.jsonc", "utf8"))
