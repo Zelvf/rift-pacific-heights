@@ -5,7 +5,7 @@ import { PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 const $ = (id) => document.getElementById(id);
 import { MAINNET, payment, wire, encode } from "./stake.mjs";
 const vault = document.documentElement.dataset.escrow;
-const network = vault ? "mainnet" : "devnet";
+const unit = vault ? " SOL" : " devnet SOL";
 const genesis = vault
   ? MAINNET
   : "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
@@ -133,7 +133,7 @@ async function firstUse(replace = false) {
   }
 }
 export async function ensure(replace = false) {
-  if (vault) throw Error("Use an external wallet for mainnet");
+  if (vault) throw Error("Use Phantom or Solflare");
   if (active && !replace) return active;
   if (!loading)
     loading = firstUse(replace).finally(() => {
@@ -165,16 +165,15 @@ export async function refreshBalance() {
   if (!active) return;
   const account = active;
   if ($("walletLabel").textContent.includes("Sign in"))
-    $("walletLabel").textContent = "Wallet · " + network;
+    $("walletLabel").textContent = vault ? "Wallet" : "Wallet · Devnet";
   try {
     await check();
     const n = (
       await rpc("getBalance", [account.address, { commitment: "confirmed" }])
     ).value;
     if (account !== active) return;
-    $("funds").textContent = format(n) + " " + network + " SOL";
-    $("walletLabel").textContent =
-      format(n) + (vault ? " SOL · MAIN" : " SOL · DEV");
+    $("funds").textContent = format(n) + unit;
+    $("walletLabel").textContent = format(n) + (vault ? " SOL" : " SOL · DEV");
   } catch {
     if (account === active)
       $("funds").textContent = "Balance unavailable. Retry refresh.";
@@ -261,9 +260,7 @@ $("transfer").onsubmit = async (e) => {
       format(fee) +
       " SOL\nTotal " +
       format(lamports + BigInt(fee)) +
-      " " +
-      network +
-      " SOL";
+      unit;
     $("transfer").hidden = true;
     $("reviewBox").hidden = false;
     message("Check the full address. Confirmed transfers cannot be undone.");
@@ -293,7 +290,7 @@ $("confirmTransfer").onclick = async () => {
       sig +
       (vault ? "" : "?cluster=devnet");
     $("receipt").hidden = false;
-    message("Sending on " + network + "…");
+    message(vault ? "Sending SOL…" : "Sending on devnet…");
     const sent = await rpc("sendTransaction", [
       btoa(String.fromCharCode(...raw)),
       { encoding: "base64", preflightCommitment: "confirmed", maxRetries: 3 },
@@ -307,7 +304,9 @@ $("confirmTransfer").onclick = async () => {
         return;
       }
       if (["confirmed", "finalized"].includes(status?.confirmationStatus)) {
-        message("Transfer confirmed on " + network + ".");
+        message(
+          vault ? "Transfer confirmed." : "Transfer confirmed on devnet.",
+        );
         $("transfer").reset();
         return;
       }
@@ -350,7 +349,7 @@ export async function signTransfer(tx, bytes) {
     throw Error("Signature mismatch.");
   return sig;
 }
-export async function signIn(type, challenge) {
+export async function signIn(type, getChallenge, verifyProof) {
   const provider =
     type === "phantom"
       ? window.phantom?.solana ||
@@ -365,6 +364,11 @@ export async function signIn(type, challenge) {
   await provider.connect();
   const address = provider.publicKey?.toString();
   if (!address) throw Error("No wallet selected.");
+  if (address === vault)
+    throw Error(
+      "This is the escrow wallet. Switch to a separate player wallet and try again.",
+    );
+  const challenge = await getChallenge();
   const text =
     location.origin +
     " requests a PvP sign-in.\nWallet: " +
@@ -378,11 +382,14 @@ export async function signIn(type, challenge) {
   const sig = Uint8Array.from(response.signature ?? response);
   if (!nacl.sign.detached.verify(bytes, sig, bs58.decode(address)))
     throw Error("Signature mismatch.");
+  await verifyProof({ address, signature: bs58.encode(sig) });
+  if (provider.publicKey?.toString() !== address)
+    throw Error("Wallet changed during sign-in");
   active = { address, provider };
   localStorage.pvpLoggedOut = "1";
   $("address").textContent = address;
   refreshBalance();
-  return { address, signature: bs58.encode(sig) };
+  return true;
 }
 export function signOut() {
   if (processing) throw Error("Wait for the transfer to finish.");
@@ -410,7 +417,7 @@ export async function approveEntry({ quoteId, blockhash }) {
     throw Error("Wallet message mismatch.");
   if (
     !confirm(
-      "Solana mainnet · Real funds\nPay 0.1 SOL for one life + 0.000015 SOL in fees.\nTotal 0.100015 SOL. If eliminated you lose the stake. Leaving alive refunds 0.1 SOL.\nOperator-controlled escrow\n" +
+      "Confirm entry\nPay 0.1 SOL for one life + 0.000015 SOL in fees.\nTotal 0.100015 SOL. If eliminated you lose the stake. Leaving alive refunds 0.1 SOL.\nOperator-controlled escrow\n" +
         vault +
         "\nContinue to wallet approval?",
     )

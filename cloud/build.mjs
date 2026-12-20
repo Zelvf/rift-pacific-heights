@@ -41,21 +41,21 @@ if (paid) {
     .replace('data-free="1"', 'data-escrow="' + vault + '"')
     .replace(
       /<p id="rules">[\s\S]*?<\/p>/,
-      '<p id="rules">Mainnet · Lose your stake on death. Each kill pays 0.1 SOL. Leave alive for a 0.1 SOL refund. Fees of 0.000015 SOL apply per entry. Operator holds funds.</p>',
+      '<p id="rules"><b>0.1 SOL per life</b> + 0.000015 SOL in fees. Earn 0.1 SOL per kill. Leave alive for a stake refund. Die and lose your stake. The operator holds funds.</p>',
     )
-    .replace("Join match · Free", "Pay 0.1 SOL · Mainnet")
-    .replace("FREE PLAY", "SOLANA MAINNET")
+    .replace("Join match · Free", "Play")
+    .replace("FREE PLAY", "SOLANA")
     .replace(
       "Use a dedicated devnet wallet.",
-      "Mainnet uses real SOL. Always verify the amount and recipient.",
+      "Check the amount and recipient before approving a transfer.",
     )
-    .replace("Devnet only · Never send real funds", "Mainnet · Real funds")
+    .replace("Devnet only · Never send real funds", "Solana wallet")
     .replace(/<dialog id="backup">[\s\S]*?<\/dialog>/, "")
     .replace(/<a href="https:\/\/faucet.solana.com\/"[^>]*>.*?<\/a>/, "")
     .replace('id="createAccount"', 'hidden id="createAccount"')
     .replace('id="resumeWallet"', 'hidden id="resumeWallet"')
-    .replaceAll("Devnet only", "Mainnet")
-    .replaceAll("devnet SOL", "mainnet SOL");
+    .replaceAll("Devnet only", "Solana")
+    .replaceAll("devnet SOL", "SOL");
 }
 await fs.writeFile(dir + "/index.html", html);
 await fs.writeFile(

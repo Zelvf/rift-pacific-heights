@@ -115,6 +115,7 @@ export class CityRoom extends DurableObject {
     p.nonceTime = Date.now();
     send(p, {
       nonce: p.nonce,
+      authVersion: 2,
       id: p.id,
       face: p.face,
       color: p.color,
@@ -154,10 +155,13 @@ export class CityRoom extends DurableObject {
       const arena = this.arena;
       if (p.pending) return;
       if (m.type === "challenge" && !p.room && !p.ticket) {
-        if (Date.now() - p.nonceTime > 180000) {
+        if (
+          Number.isSafeInteger(m.request) ||
+          Date.now() - p.nonceTime > 180000
+        ) {
           p.nonce = crypto.randomUUID();
           p.nonceTime = Date.now();
-          send(p, { nonce: p.nonce });
+          send(p, { nonce: p.nonce, challenge: m.request });
         }
         return;
       }
@@ -174,7 +178,12 @@ export class CityRoom extends DurableObject {
       }
       if (m.type === "login") {
         if (p.lastLogin > Date.now())
-          return send(p, { login: false, nonce: p.nonce });
+          return send(p, {
+            login: false,
+            nonce: p.nonce,
+            request: m.request,
+            reason: "retry",
+          });
         p.lastLogin = Date.now() + 1500;
         p.pending = true;
         p.identity = null;
@@ -187,9 +196,23 @@ export class CityRoom extends DurableObject {
           valid &&
           m.address !== bank?.address &&
           (await verifyLogin(site, old, m.address, m.signature));
-        if (ok) p.identity = m.address;
+        if (ok) {
+          p.identity = m.address;
+          p.lastLogin = 0;
+        }
         p.pending = false;
-        send(p, { login: ok, nonce: p.nonce });
+        send(p, {
+          login: ok,
+          nonce: p.nonce,
+          request: m.request,
+          reason: ok
+            ? undefined
+            : !valid
+              ? "expired"
+              : m.address === bank?.address
+                ? "escrow"
+                : "signature",
+        });
         return;
       }
       if (m.type === "leave") {

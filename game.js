@@ -246,7 +246,7 @@ function buttons() {
           : unavailable
             ? "Paid entry paused"
             : vault
-              ? "Pay 0.1 SOL · Mainnet"
+              ? "Play"
               : "Enter lobby  /  0.1 SOL  ›",
   );
 }
@@ -278,6 +278,8 @@ if (vault)
     if (!paying && !queued && !playing) checkPaid();
   }, 30000);
 let nonce,
+  nonceTime = 0,
+  authVersion = 1,
   joining = false,
   choice;
 function invite() {
@@ -292,7 +294,6 @@ $("invite").onclick = (e) => {
   invite();
 };
 function chooseAccount() {
-  if (vault || free) send("challenge");
   if (!choice)
     choice = new Promise((resolve) => {
       $("accounts").onclose = () => {
@@ -330,34 +331,90 @@ $("resumeWallet").onclick = () =>
     return record;
   });
 $("createAccount").onclick = () => select(() => ensure(true));
-let authenticating;
+let authRequest = 0,
+  authReply,
+  signing = false;
+function requestAuth(type, data = {}) {
+  if (!ws || ws.readyState !== 1)
+    throw Error("Connection closed. Reload to sign in.");
+  if (!$("accounts").open) throw Error("Sign-in cancelled.");
+  const request = ++authRequest;
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      authReply = null;
+      reject(Error("Server did not respond. Reload and try again."));
+    }, 12000);
+    authReply = (m) => {
+      if (
+        m &&
+        authVersion >= 2 &&
+        (type === "challenge" ? m.challenge : m.request) !== request
+      )
+        return;
+      clearTimeout(timeout);
+      authReply = null;
+      if (!m) return reject(Error("Connection closed. Reload to sign in."));
+      if (type === "challenge") return resolve(m.nonce);
+      if (m.login) return resolve(true);
+      const errors = {
+        retry: "Wait two seconds and sign in again.",
+        expired: "The sign-in request expired. Try again.",
+        escrow:
+          "Switch to a separate player wallet. The escrow wallet cannot play.",
+      };
+      reject(
+        Error(
+          errors[m.reason] ||
+            "Could not verify the signature. Check the selected wallet and try again.",
+        ),
+      );
+    };
+    send(type, authVersion >= 2 ? { ...data, request } : data);
+  });
+}
 for (const name of ["phantom", "solflare"])
   $(name).onclick = () =>
     select(async () => {
-      if (!nonce || authenticating)
-        throw Error("Please reconnect and try again.");
-      const proof = await signIn(name, nonce);
-      if (!$("accounts").open) {
-        signOut();
-        return null;
-      }
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          authenticating = null;
+      if (signing) throw Error("Finish the current approval first.");
+      signing = true;
+      const buttons = [
+        "phantom",
+        "solflare",
+        "createAccount",
+        "resumeWallet",
+      ].map($);
+      buttons.forEach((b) => (b.disabled = true));
+      const dialog = choice;
+      const check = () => {
+        if (!dialog || choice !== dialog || !$("accounts").open)
+          throw Error("Sign-in cancelled.");
+      };
+      try {
+        const ok = await signIn(
+          name,
+          () => {
+            check();
+            if (!nonce)
+              throw Error("Wait for the lobby to connect and try again.");
+            if (authVersion < 2 && Date.now() - nonceTime < 210000)
+              return nonce;
+            return requestAuth("challenge");
+          },
+          (proof) => {
+            check();
+            return requestAuth("login", proof);
+          },
+        );
+        if (!$("accounts").open || choice !== dialog) {
           signOut();
-          reject(Error("Approval timed out. Try again."));
-        }, 12000);
-        authenticating = (ok) => {
-          clearTimeout(timer);
-          authenticating = null;
-          if (ok) resolve(true);
-          else {
-            signOut();
-            reject(Error("Sign-in verification failed."));
-          }
-        };
-        send("login", proof);
-      });
+          send("logout");
+          return null;
+        }
+        return ok;
+      } finally {
+        signing = false;
+        buttons.forEach((b) => (b.disabled = false));
+      }
     });
 $("switchAccount").onclick = () => {
   try {
@@ -417,7 +474,7 @@ async function play() {
       pub = current().address;
       paying = true;
       buttons();
-      notice("Checking mainnet entry…");
+      notice("Checking entry…");
       send("offer", player);
       return;
     }
@@ -472,6 +529,7 @@ function end() {
   buttons();
 }
 ws.onclose = () => {
+  authReply?.(null);
   fallback();
   id = null;
   end();
@@ -480,9 +538,17 @@ ws.onclose = () => {
 };
 ws.onmessage = async (e) => {
   let m = JSON.parse(e.data);
-  if (m.nonce) nonce = m.nonce;
-  if (m.login !== undefined) {
-    authenticating?.(m.login);
+  if (m.id) authVersion = m.authVersion || 1;
+  if (m.nonce) {
+    nonce = m.nonce;
+    nonceTime = Date.now();
+  }
+  if (authVersion < 2 && m.nonce && !m.id && m.login === undefined) {
+    authReply?.(m);
+    return;
+  }
+  if (m.login !== undefined || m.challenge !== undefined) {
+    authReply?.(m);
     return;
   }
   if (m.compact)
