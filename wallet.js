@@ -46,10 +46,8 @@ async function check() {
     throw Error("Wrong network.");
   checked = true;
 }
-function store(op, record) {
-  const key = vault
-    ? "live:" + (record?.address || $("savedList").value)
-    : "devnet";
+function store(op, record, address) {
+  const key = vault ? "live:" + (record?.address || address || "") : "devnet";
   return new Promise((resolve, reject) => {
     const tx = db.transaction(
       "keys",
@@ -79,18 +77,20 @@ async function connect() {
       reject(Error("Allow browser storage to create a game wallet."));
   });
 }
+async function savedAddresses() {
+  await connect();
+  return (await store("list"))
+    .filter((key) => typeof key === "string" && key.startsWith("live:"))
+    .map((key) => key.slice(5));
+}
 export async function listSaved() {
   if (!vault) return;
   const list = $("savedList");
   list.hidden = true;
-  list.replaceChildren();
-  await connect();
-  for (const key of await store("list")) {
-    if (typeof key !== "string" || !key.startsWith("live:")) continue;
-    const addr = key.slice(5);
-    list.add(new Option(addr, addr));
-  }
-  list.hidden = list.length === 0;
+  const addresses = await savedAddresses();
+  list.replaceChildren(new Option("Switch to a saved account…", ""));
+  for (const addr of addresses) list.add(new Option(addr, addr));
+  list.hidden = !addresses.length;
 }
 async function firstUse(replace = false) {
   await connect();
@@ -189,6 +189,7 @@ async function activate(record, auth) {
     );
     await auth("login", { address, signature });
   }
+  if (vault) localStorage.pvpLastAddress = record.address;
   active = record;
   localStorage.removeItem("pvpLoggedOut");
   $("address").textContent = active.address;
@@ -204,7 +205,21 @@ export async function ensure(replace = false, auth) {
   return activate(await loading, auth);
 }
 export async function restore(explicit = false, auth) {
-  if (!explicit && (vault || localStorage.pvpLoggedOut)) return null;
+  if (!explicit && localStorage.pvpLoggedOut) return null;
+  if (vault) {
+    let address = explicit ? $("savedList").value : localStorage.pvpLastAddress;
+    if (!explicit && !address) {
+      // Older profiles have no last-used address. Never guess between accounts.
+      const addresses = await savedAddresses();
+      if (addresses.length === 1) address = addresses[0];
+    }
+    if (!address) return null;
+    await connect();
+    const record = await store("get", null, address);
+    if (record?.address !== address || (localStorage.pvpLoggedOut && !explicit))
+      return null;
+    return activate(record, auth);
+  }
   await connect();
   return activate(await store("get"), auth);
 }

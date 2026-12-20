@@ -402,7 +402,7 @@ async function select(fn) {
     selecting = false;
   }
 }
-$("resumeWallet").onclick = () =>
+function resumeSaved() {
   select(async (auth) => {
     const record =
       (await restore(true, auth)) ||
@@ -413,14 +413,20 @@ $("resumeWallet").onclick = () =>
       );
     return record;
   });
+}
+if (vault) {
+  $("savedList").onchange = () => {
+    if ($("savedList").value) resumeSaved();
+  };
+} else $("resumeWallet").onclick = resumeSaved;
 $("createAccount").onclick = () => select((auth) => ensure(true, auth));
 let authRequest = 0,
   authReply,
   signing = false;
-function requestAuth(type, data = {}) {
+function requestAuth(type, data = {}, automatic = false) {
   if (!ws || ws.readyState !== 1)
     throw Error("Connection closed. Reload to sign in.");
-  if (!$("accounts").open) throw Error("Sign-in cancelled.");
+  if (!automatic && !$("accounts").open) throw Error("Sign-in cancelled.");
   const request = ++authRequest;
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
@@ -464,7 +470,7 @@ for (const name of ["phantom", "solflare"])
         "phantom",
         "solflare",
         "createAccount",
-        "resumeWallet",
+        vault ? "savedList" : "resumeWallet",
       ].map($);
       buttons.forEach((b) => (b.disabled = true));
       const dialog = choice;
@@ -517,7 +523,15 @@ function messageError(e) {
 $("wallet").onkeydown = (e) => {
   if (e.key === "Enter" || e.key === " ") $("wallet").click();
 };
+let finishStartup;
+const startup = vault
+  ? new Promise((resolve) => {
+      finishStartup = resolve;
+    })
+  : Promise.resolve();
 $("wallet").onclick = async () => {
+  await startup;
+  if (vault && !id) return;
   try {
     $("panel").classList.toggle("waiting", queued && free);
     if (paying || (queued && !free)) {
@@ -612,6 +626,7 @@ function end() {
   buttons();
 }
 ws.onclose = () => {
+  finishStartup?.();
   authReply?.(null);
   balanceReply?.(null);
   if ($("entryReview").open) $("entryReview").close("cancel");
@@ -702,14 +717,27 @@ ws.onmessage = async (e) => {
       ws.close();
       return;
     }
-    id = m.id;
     if (vault) {
+      try {
+        const account = await restore(false, (type, data) =>
+          requestAuth(type, data, true),
+        );
+        notice(
+          account ? "Wallet connected" : "Sign in or create a wallet to play",
+        );
+      } catch {
+        notice("Could not reopen your wallet. Select a wallet to sign in.");
+      } finally {
+        finishStartup();
+      }
+      if (ws.readyState !== 1) return;
+      id = m.id;
       $("invite").hidden = false;
-      notice("Sign in or create a wallet to play");
       checkPaid();
       buttons();
       return;
     }
+    id = m.id;
     avatar(m);
     local = m.local;
     if (!local) {

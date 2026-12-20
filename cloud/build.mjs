@@ -49,6 +49,7 @@ if (paid) {
       "Use a dedicated devnet wallet.",
       "Or create a wallet on this device. Sign-in is free.",
     )
+    .replace(/<button id="resumeWallet">.*?<\/button>/, "")
     .replace("Devnet only · Never send real funds", "Solana wallet")
     .replace(/<a href="https:\/\/faucet.solana.com\/"[^>]*>.*?<\/a>/, "")
     .replace(
